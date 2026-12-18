@@ -4,7 +4,7 @@ Inkfold 是基于 Quiet 的个人版离线 Markdown 笔记本，面向 Linux x86
 
 ## 安装
 
-从 [发行页面](https://github.com/heyifan142857/quiet-md/tree/downloads/inkfold-0.2.12) 下载系统对应的安装包和校验文件，在下载目录中执行相应命令。
+从 [发行页面](https://github.com/heyifan142857/quiet-md/releases/latest) 下载系统对应的安装包和校验文件，在下载目录中执行相应命令。
 
 **Debian / Ubuntu**
 

@@ -2,7 +2,7 @@
 
 Inkfold 是面向 Linux 桌面的离线 Markdown 笔记本，适用于中文长文写作、技术文档编写和个人知识整理。项目基于 [Quiet](https://github.com/s1dashu/quiet-md) 独立维护，使用 Rust 和 GPUI 构建，默认启用原生 Vim 编辑模式。
 
-[下载发行版](https://github.com/heyifan142857/quiet-md/tree/downloads/inkfold-0.2.12) · [使用说明](README.zh-CN.md) · [Vim 快捷键](docs/VIM.md) · [架构说明](docs/ARCHITECTURE.md)
+[下载发行版](https://github.com/heyifan142857/quiet-md/releases/latest) · [使用说明](README.zh-CN.md) · [Vim 快捷键](docs/VIM.md) · [架构说明](docs/ARCHITECTURE.md)
 
 ## 项目定位
 
@@ -21,12 +21,7 @@ IBus 和 Rime 均为可选组件。中文上屏、模式切换和保存已在 X1
 
 ## 安装
 
-从 [下载分支](https://github.com/heyifan142857/quiet-md/tree/downloads/inkfold-0.2.12) 下载适用于本机的安装包及对应的 `.sha256` 文件。当前发布架构为 x86_64（amd64）。在下载目录中执行相应命令。
-
-| Inkfold 0.2.12 | 安装包 | 校验文件 |
-| --- | --- | --- |
-| Debian / Ubuntu | [DEB · amd64](https://raw.githubusercontent.com/heyifan142857/quiet-md/d7a51494603657f2d96def7926dffc73f8c8fee5/inkfold_0.2.12-1_amd64.deb) | [SHA256](https://raw.githubusercontent.com/heyifan142857/quiet-md/d7a51494603657f2d96def7926dffc73f8c8fee5/inkfold_0.2.12-1_amd64.deb.sha256) |
-| Fedora 45 | [RPM · x86_64](https://raw.githubusercontent.com/heyifan142857/quiet-md/d7a51494603657f2d96def7926dffc73f8c8fee5/inkfold-0.2.12-1.fc45.x86_64.rpm) | [SHA256](https://raw.githubusercontent.com/heyifan142857/quiet-md/d7a51494603657f2d96def7926dffc73f8c8fee5/inkfold-0.2.12-1.fc45.x86_64.rpm.sha256) |
+从 [GitHub Releases](https://github.com/heyifan142857/quiet-md/releases/latest) 下载适用于本机的安装包及对应的 `.sha256` 文件。当前发布架构为 x86_64（amd64）。在下载目录中执行相应命令。
 
 ### Debian 12 / Ubuntu 24.04 及兼容系统
 
