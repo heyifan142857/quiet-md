@@ -54,7 +54,6 @@ impl Editor {
         self.slash = None;
         self.marked = None;
         self.hover = None;
-        self.img.hover = None;
         self.gap_hover = None;
         self.tables.insert = None;
         self.hide_link_card(cx);

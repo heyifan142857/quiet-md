@@ -1,4 +1,4 @@
-//! Vim 编辑模式 (设置 › 编辑, off by default): the editor's side of
+//! Vim 编辑模式 (设置 › 编辑, on by default): the editor's side of
 //! `fdl_core::editor::vim` — key dispatch, `j`/`k` by laid-out rows, Flash's
 //! labels, the mode badge and the which-key card. The state machine edits only
 //! through `Core`; each consumed key ends in `Editor::changed()` as other edits do.
@@ -96,7 +96,7 @@ impl Editor {
 
     /// Something in front of the text takes the keys (a menu, the find bar, a dialog).
     pub(super) fn vim_overlay_busy(&self) -> bool {
-        self.cd.dialog.is_some() || self.cropping() || self.slash.is_some() || self.mention.is_some() || self.menu.is_some() || self.find.is_some()
+        self.command_open || self.cd.dialog.is_some() || self.slash.is_some() || self.mention.is_some() || self.menu.is_some() || self.find.is_some()
     }
 
     pub(super) fn handle_vim_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -154,6 +154,12 @@ impl Editor {
                 let extend = self.vim.is_visual();
                 self.vim_rows(rows, down, extend, window, cx);
             }
+            VimViewCmd::CommandLine => {
+                self.command_open = true;
+                self.command_field.update(cx, |f, cx| f.set_text("", cx));
+                window.focus(&self.command_field.focus_handle(cx), cx);
+                cx.notify();
+            }
             VimViewCmd::OpenFind => self.open_find(false, window, cx),
             VimViewCmd::FindNext(forward) => {
                 if self.find.is_some() {
@@ -175,6 +181,37 @@ impl Editor {
     }
 
     /// `j` / `k` (and ⌃D / ⌃U): `rows` laid-out rows, the caret kept on a character.
+    pub(super) fn command_event(&mut self, ev: &crate::input::TextFieldEvent, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::input::TextFieldEvent;
+        use fdl_core::editor::ex::{self, Command};
+        if !self.command_open || !matches!(ev, TextFieldEvent::Submit | TextFieldEvent::Cancel) { return }
+        self.command_open = false;
+        window.focus(&self.focus, cx);
+        cx.notify();
+        if !self.vim_enabled() || matches!(ev, TextFieldEvent::Cancel) { return }
+        let input = self.command_field.read(cx).text.clone();
+        if input.trim().is_empty() { return }
+        match ex::parse(&input) {
+            Ok(Command::Write) => cx.emit(EditorEvent::Save),
+            // This notebook autosaves. :q also flushes pending edits.
+            Ok(Command::Quit | Command::WriteQuit) => cx.emit(EditorEvent::VimClose),
+            Ok(Command::Help) => window.dispatch_action(Box::new(crate::modes::ToggleShortcuts), cx),
+            Ok(Command::NoHighlight) => {
+                self.find = None;
+                self.core.sel = Selection::caret(self.core.sel.head);
+            }
+            Ok(cmd @ Command::Substitute { .. }) => match self.core.substitute(&cmd) {
+                Ok(count) => {
+                    self.vim.clamp_normal_caret(&mut self.core);
+                    self.changed(window, cx);
+                    self.toast_kind(crate::editor_ui::ToastKind::Success, &format!("{} {count}", tr("替换", "Replacements")), cx);
+                }
+                Err(msg) => self.toast(msg, cx),
+            },
+            Err(msg) => self.toast(msg, cx),
+        }
+    }
+
     fn vim_rows(&mut self, rows: usize, down: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
         for _ in 0..rows { self.move_v_vim(down, extend); }
         self.vim.post_vertical_move(&mut self.core);
@@ -353,6 +390,8 @@ fn to_vim_key(ks: &Keystroke) -> Option<VimKey> {
     } else if let Some(kc) = &ks.key_char {
         let mut chars = kc.chars();
         match (chars.next(), chars.next()) { (Some(c), None) if !c.is_control() => Some(normalize_vim_char(c)), _ => None }
+    } else if key == ";" && shift {
+        Some(':')
     } else if key == "space" {
         Some(' ')
     } else if key.chars().count() == 1 {

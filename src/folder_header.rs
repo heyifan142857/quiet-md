@@ -33,8 +33,8 @@ impl Workspace {
         let search = icon_btn("tb-search", "search").has_popup()
             .tip(tr("搜索文档", "Search documents"), Some(crate::shortcuts::hint("workspace::FocusSearch", "⌘ + J")))
             .on_click(cx.listener(|w, _, window, cx| w.open_search(window, cx)));
-        let shown = self.page_view(folder, &self.level_entries(Some(folder)), cx).unwrap_or(crate::masonry::PageView::Masonry);
-        let display = icon_btn("page-view", shown.icon()).relative().has_popup().selected(view_open).child(self.folder_page.track("page-view"))
+        let shown = if self.folder_page.grid { "view-grid" } else { "view-list" };
+        let display = icon_btn("page-view", shown).relative().has_popup().selected(view_open).child(self.folder_page.track("page-view"))
             .when(!view_open, |d| d.tip(tr("显示", "View"), None))
             .on_mouse_down(MouseButton::Left, cx.listener(move |w, _, _, cx| { cx.stop_propagation(); w.folder_page.view_menu = !view_open; w.folder_page.sort_sub = false; cx.notify(); }))
             .on_click(crate::design::focus::keyboard_click(cx.listener(move |w, _, _, cx| { w.folder_page.view_menu = !view_open; w.folder_page.sort_sub = false; cx.notify(); })));
@@ -126,35 +126,26 @@ impl Workspace {
     /// 显示 (Finder's and Notion's view options): 视图 and 排序 in one menu.
     /// `phone`: a phone's page, which shows the folder's view as 宫格 or 列表 (`phone_list`).
     pub(crate) fn view_menu(&self, phone: bool, cx: &mut Context<Self>) -> Popover {
-        use crate::masonry::PageView;
         let shut = self.sort_sub_shut(crate::folder_page::view_sort_sub(), cx);
-        let folder = self.folder_current.clone().unwrap_or_default();
-        let current = if phone { if self.phone_list() { PageView::List } else { PageView::Grid } }
-            else { self.page_view(&folder, &self.level_entries(Some(&folder)), cx).unwrap_or(PageView::Masonry) };
-        // 瀑布流's settings change the page behind the open menu; picking another view closes it
-        let view = |id: &'static str, label: &'static str, v: PageView| {
-            let f = folder.clone();
-            MenuItem::new(id).icon(v.icon()).label(label).checked(current == v)
+        let current = self.folder_page.grid;
+        let view = |id: &'static str, label: &'static str, grid: bool| {
+            MenuItem::new(id).icon(if grid { "view-grid" } else { "view-list" }).label(label).checked(current == grid)
                 .on_click(cx.listener(move |w, _, _, cx| {
-                    w.set_page_view(&f, v);
-                    if v != PageView::Masonry { w.folder_page.view_menu = false; }
+                    w.folder_page.grid = grid;
+                    w.save_page_view();
+                    w.folder_page.view_menu = false;
                     cx.notify();
                 }))
         };
-        let masonry = current == PageView::Masonry;
-        let menu = Popover::new("view-menu").menu().w(px(if masonry { crate::design::menu_w::LG } else { crate::design::menu_w::SM }))
+        let menu = Popover::new("view-menu").menu().w(px(crate::design::menu_w::SM))
             .on_mouse_down_out(cx.listener(|w, ev: &MouseDownEvent, _, cx| { if crate::folder_page::in_sort_sub(ev.position) { return } w.folder_page.view_menu = false; cx.notify(); }))
             .on_mouse_move(shut)
             .keyboard(crate::docmenu::on_ws(cx, |w, cx| { w.folder_page.view_menu = false; cx.notify(); }))
             .child(MenuLabel::new(tr("视图", "View")))
-            .child(view("tb-grid", tr("宫格", "Grid"), PageView::Grid))
-            .child(view("tb-list", tr("列表", "List"), PageView::List))
-            .when(!phone, |m| m.child(view("tb-table", tr("表格", "Table"), PageView::Table)))
-            // the least used, last
-            .when(!phone, |m| m.child(view("tb-masonry", tr("图片瀑布流", "Masonry"), PageView::Masonry)))
-            .when(masonry, |m| m.child(MenuSeparator::new()).children(self.masonry_menu_rows(&folder, cx)))
+            .child(view("tb-grid", tr("宫格", "Grid"), true))
+            .child(view("tb-list", tr("列表", "List"), false))
             // 列表: which time columns show beside 标题 (#536: none, a list of titles alone).
-            .when(!phone && current == PageView::List, |m| {
+            .when(!phone && !current, |m| {
                 let mut m = m.child(MenuSeparator::new()).child(MenuLabel::new(tr("列", "Columns")));
                 for c in crate::folder_page::COLS {
                     m = m.child(MenuItem::new(SharedString::from(format!("tb-col-{}", c.label()))).label(crate::settings::label(c.label()))

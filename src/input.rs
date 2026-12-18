@@ -84,6 +84,7 @@ pub enum TextFieldEvent {
 static NEXT_ID: AtomicU64 = AtomicU64::new(u64::MAX - 1_000_000);
 
 pub struct TextField {
+    pub vim_command: bool,
     focus: FocusHandle,
     pub text: String,
     sel: Range<usize>,
@@ -193,6 +194,7 @@ impl Focusable for TextField {
 impl TextField {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         TextField {
+            vim_command: false,
             focus: cx.focus_handle().tab_stop(true),
             text: String::new(),
             sel: 0..0,
@@ -621,7 +623,7 @@ impl TextField {
             Item::Paste => self.paste(&Paste, window, cx),
             Item::Select => { let p = self.cursor(); if let Some(r) = self.text.split_word_bound_indices().map(|(s, w)| s..s + w.len()).find(|r| (r.contains(&p) || r.end == p) && !self.text[r.clone()].trim().is_empty()) { self.select_range(r, cx) } self.touch_menu = true }
             Item::SelectAll => { self.select_all_text(cx); self.touch_menu = true }
-            Item::Delete | Item::Comment => {}
+            Item::Delete => {}
         }
         cx.notify();
     }
@@ -720,6 +722,11 @@ fn compose(text: &mut String, sel: &Range<usize>, marked: Option<Range<usize>>, 
 }
 
 impl EntityInputHandler for TextField {
+    // Keep :w, :q and friends literal even with a Chinese IME. A substitute can contain Chinese.
+    fn accepts_text_input(&self, _: &mut Window, _: &mut Context<Self>) -> bool {
+        !self.vim_command || !crate::settings::vim_ime() || self.text.contains('/')
+    }
+
     // a digits-only field (a sign-in code) asks a phone for its number keyboard, an email field for its email one
     fn text_input_configuration(&mut self, _: &mut Window, _: &mut Context<Self>) -> TextInputConfiguration {
         TextInputConfiguration { numeric: self.digits, email: self.email, ..Default::default() }

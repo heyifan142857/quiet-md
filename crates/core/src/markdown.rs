@@ -475,19 +475,10 @@ impl Writer<'_> {
             BlockKind::Countdown(_) => String::new(),
             // A 画板 with 所有内容: its SVG, linking to its `.excalidraw`;
             // otherwise its words.
-            BlockKind::Board(bd) => match self.opts.assets.filter(|_| !self.opts.in_place) {
-                Some(dir) => {
-                    let n = self.generated.len() / 2 + 1;
-                    let (svg, file) = (format!("{dir}/board-{n}.svg"), format!("{dir}/board-{n}.excalidraw"));
-                    let root = self.opts.library_dir.map(Path::to_path_buf).unwrap_or_else(crate::store::Store::active_dir);
-                    self.generated.push((svg.clone(), bd.svg_in(&root)));
-                    self.generated.push((file.clone(), bd.file_json_in(&root)));
-                    format!("[![]({})]({})", link_target(&svg), link_target(&file))
-                }
-                None => bd.plain_text().lines().map(escape).collect::<Vec<_>>().join("<br>"),
-            },
+            BlockKind::Board(bd) => bd.plain_text(),
+
             // A 数据表: the shown view as a Markdown table.
-            BlockKind::DataTable(t) => crate::table::block_markdown(&self.opts.library_dir.map(Path::to_path_buf).unwrap_or_else(crate::store::Store::active_dir), t),
+            BlockKind::DataTable(_) => String::new(),
             BlockKind::File(f) => self.file_link(f).map(|url| format!("[{}]({url})", escape(&f.name))).unwrap_or_else(|| escape(&f.name)),
             BlockKind::SubPageList => {
                 self.opts.sub_pages.iter().map(|t| format!("- {}", escape(&crate::model::display_title(t)))).collect::<Vec<_>>().join("\n")
@@ -1373,7 +1364,7 @@ fn hidden_names(vault: &Path) -> std::sync::Arc<Names> {
 
 /// Folders that hold an app's own files, never a vault's attachments: the
 /// editor's configuration and local trash, a repository's, this app's library.
-const INTERNAL_FOLDERS: [&str; 5] = [".obsidian", ".trash", ".git", ".quiet", ".assets"];
+const INTERNAL_FOLDERS: [&str; 5] = [".obsidian", ".trash", ".git", ".inkfold", ".assets"];
 
 /// `vault` by name. `hidden`: go into the dot-folders the first pass skips,
 /// an app's own ones aside. A file whose own name starts with `.` is not a
@@ -3787,11 +3778,11 @@ mod tests {
     fn wiki_embeds_reach_pictures_in_a_hidden_attachment_folder() {
         let root = crate::vfs::TestDir::new("fdl-hidden");
         let notes = root.join("notes");
-        for d in ["notes", ".obsidian", ".attachments/sub", "normal", ".cache", ".backups", ".quiet", ".git"] {
+        for d in ["notes", ".obsidian", ".attachments/sub", "normal", ".cache", ".backups", ".inkfold", ".git"] {
             crate::vfs::create_dir_all(root.join(d)).unwrap();
         }
         for f in [".attachments/hidden.png", ".attachments/sub/deep.png", "normal/visible.png", ".cache/visible.png",
-            ".cache/twice.png", ".backups/twice.png", ".quiet/quiet.png", ".git/ignored.png", ".obsidian/app.png"] {
+            ".cache/twice.png", ".backups/twice.png", ".inkfold/quiet.png", ".git/ignored.png", ".obsidian/app.png"] {
             crate::vfs::write(root.join(f), b"png").unwrap();
         }
         let src = "![[hidden.png]]\n\n![[deep.png]]\n\n![[visible.png]]\n\n![[twice.png]]\n\n![[quiet.png]]\n\n![[ignored.png]]\n\n![[app.png]]\n";
@@ -4134,7 +4125,7 @@ mod html_blocks {
         assert_eq!(md, "[Local document](./My%20Documents/example.md)\n\n![Image](./My%20Images/example.png)\n\n![With parens](./My%20Images/a%20%281%29.png)\n\nSee ![Inline](<./My Images/a (1).png>) here.\n");
         assert_eq!(write_file(&parse_file(&md, "t", None), "", None), md);
         // With a base directory, relative `<…>` image paths resolve to disk.
-        let root = std::env::temp_dir().join(format!("quiet-md-angle-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("inkfold-angle-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("My Images")).unwrap();
         let img = root.join("My Images/example.png");

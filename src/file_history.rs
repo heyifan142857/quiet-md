@@ -203,7 +203,7 @@ impl Workspace {
     /// in the sidebar or a folder's page. With the open document holding them it is that document's own, even
     /// with nothing left to undo there (as in Notion and 飞书: undo in a page never undoes the sidebar).
     pub(crate) fn capture_file_history(&mut self, redo: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let doc_keys = (self.view == View::Doc && self.editor.as_ref().is_some_and(|e| e.read(cx).holds_focus(window, cx))) || self.folder_table_focused(window, cx);
+        let doc_keys = self.view == View::Doc && self.editor.as_ref().is_some_and(|e| e.read(cx).holds_focus(window, cx));
         if !files_take_undo(self.rename.is_some() || self.search_open || self.move_dlg.is_some(), doc_keys) { return; }
         cx.stop_propagation();
         self.file_history.requests.push_back(redo);
@@ -359,16 +359,8 @@ mod tests {
     fn the_folders_undo_only_without_the_document() {
         let mut h = FileHistory::default();
         h.undo.push(Record { token: 1, label: "创建副本", changes: vec![], entries: vec![], across: vec![], tops: vec![], places: Places::default() });
-        let mut table = fdl_core::table::Doc::new(fdl_core::table::Base::blank_seeded(0, 2));
-        let (t, f) = (table.base.tables[0].id, table.base.tables[0].fields[0].id);
-        let r = table.base.tables[0].records[0].id;
-        assert!(table.set_cells(t, vec![(r, f, fdl_core::table::Value::Text("改过".into()))]));
-        // in the table: its ⌘Z, the cell back, the folders' step still there
         assert!(!files_take_undo(false, true));
-        assert!(table.undo());
         assert_eq!(h.undo.len(), 1);
-        // its history spent: still not the folders'
-        assert!(!files_take_undo(false, true) && !table.undo());
         // the sidebar or the folder's page: the folders'; a field of the workspace's own keeps its keys
         assert!(files_take_undo(false, false));
         assert!(!files_take_undo(true, false));

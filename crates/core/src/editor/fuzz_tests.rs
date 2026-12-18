@@ -284,7 +284,11 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
             c.move_blocks(&[a], b, place);
             format!("move_blocks({a:?}, {b:?}, {place:?})")
         }
-        20 if rng.chance(20) => board_step(c, rng),
+        20 if rng.chance(20) => {
+            let cmd = super::ex::parse("%s/a/A/g").unwrap();
+            let _ = c.substitute(&cmd);
+            "substitute".into()
+        }
         20 => table_step(c, rng),
         21 => object_step(c, rng),
         26 if rng.chance(30) => {
@@ -988,70 +992,6 @@ fn group_step(c: &mut Core, rng: &mut Rng) -> String {
     format!("group[{}]", names.join(", "))
 }
 
-/// 画板: a random board block gets a changed scene (what leaving the
-/// full-window board writes back).
-fn board_step(c: &mut Core, rng: &mut Rng) -> String {
-    let mut boards = vec![];
-    c.doc.for_each_block(|b| if let BlockKind::Board(bd) = &b.kind { boards.push((b.id, (**bd).clone())) });
-    if boards.is_empty() {
-        return "set_board(none)".into();
-    }
-    let (id, mut bd) = boards.swap_remove(rng.below(boards.len()));
-    match rng.below(6) {
-        // W (`actionToggleWrap`) or Tab (`convertElementTypes`) on a random selection, as the open board does them
-        k @ (4 | 5) if !bd.elements.is_empty() => {
-            use crate::board::actions::*;
-            let mut a = crate::board::app_state::AppState::default();
-            a.selected_element_ids = bd.elements.iter().filter(|e| !e.is_bound_to_container() && rng.chance(50)).map(|e| e.id.clone()).collect();
-            let (m, hooks) = (&crate::whiteboard::ApproxMeasure, &crate::board::binding::NO_BINDING_HOOKS);
-            let r = if k == 4 {
-                let mut mem = WrapMemory::default();
-                let r = action_toggle_wrap(&bd.elements, &a, &mut mem, m, hooks);
-                // again, with the selection it left: an unwrap comes back
-                match (&r.elements, &r.app_state) {
-                    (Some(els), Some(a2)) if rng.chance(50) => action_toggle_wrap(els, a2, &mut mem, m, hooks),
-                    _ => r,
-                }
-            } else {
-                let sel: Vec<&crate::board::types::Element> = bd.elements.iter().filter(|e| a.selected_element_ids.contains(&e.id)).collect();
-                let t = get_conversion_type_from_elements(&sel);
-                convert_element_types(&bd.elements, &a, t, None, rng.chance(50), &ConversionCache::default(), m, hooks)
-            };
-            if let Some(next) = r.elements { bd.elements = next.into_iter().filter(|e| !e.is_deleted).collect(); }
-            // as saving then loading would leave it (a label's `boundElements: null` reads back as [], as upstream's restore has it)
-            bd = crate::whiteboard::Board::from_scene(&bd.scene_json(), bd.height).unwrap();
-        }
-        0 if !bd.elements.is_empty() => {
-            let i = rng.below(bd.elements.len());
-            let e = &mut bd.elements[i];
-            e.x += rng.below(200) as f64 - 100.5;
-            // (bound text only turns with its container)
-            if e.container_id().is_none() { e.angle = rng.below(7) as f64 * 0.5 }
-            e.version += 1;
-            // its bound text turns with it, as the board does it
-            let (id, angle) = (e.id.clone(), e.angle);
-            for t in bd.elements.iter_mut().filter(|t| t.container_id() == Some(id.as_str())) { t.angle = angle }
-        }
-        1 => bd.height = (80 + rng.below(600)) as f32,
-        2 => bd.elements.retain(|e| e.is_text() && e.container_id().is_none()),
-        _ => {
-            let n = bd.elements.len();
-            let json = format!(r#"{{"elements":[{{"id":"n{n}","type":"ellipse","x":{},"y":{},"width":30,"height":{},"seed":{n}}}]}}"#, rng.below(300), rng.below(300), 1 + rng.below(90));
-            let extra = crate::whiteboard::Board::from_scene(&json, bd.height).unwrap().elements;
-            bd.elements.extend(extra);
-            // as saving then loading would leave it (indices, versions)
-            bd = crate::whiteboard::Board::from_scene(&bd.scene_json(), bd.height).unwrap();
-        }
-    }
-    let changed = c.set_board(id, bd.clone(), false);
-    // the open board saving again: joins that step
-    if changed && rng.below(3) == 0 {
-        bd.height += 10.;
-        c.set_board(id, bd, true);
-        return format!("set_board({id:?}, {changed}) + join");
-    }
-    format!("set_board({id:?}, {changed})")
-}
 
 /// Block mode takes only block commands (the view ignores text ones).
 /// 评论: start one on the selection or the page, reply, solve or reopen, delete one or a reply.

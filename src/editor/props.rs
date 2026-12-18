@@ -92,7 +92,7 @@ impl Editor {
         };
         let f = cx.new(|cx| {
             let mut f = TextField::new(placeholder, cx);
-            f.size = crate::table::style::text_sm();
+            f.size = crate::design::geo().text;
             f.line_height = row_h() - 8.;
             f.color = Theme::text();
             if source { f.multiline = true; f.wrap = true; f.mono = true; f.line_height = 22.; }
@@ -255,7 +255,7 @@ impl Editor {
         let folded = self.props_ui.folded && editing.is_none();
         let source = matches!(editing, Some((PropEdit::Source, _)));
         let muted = color::muted_foreground();
-        let text_sm = crate::table::style::text_sm();
+        let text_sm = crate::design::geo().text;
         let hov = |id: ElementId| div().id(id).h(px(row_h())).px(px(8.)).flex().items_center().rounded(px(geo().field_sm_r)).cursor_default()
             .when(!ro, |d| d.hover(|s| s.bg(color::accent())));
         // 属性 ▾ ……… 源码
@@ -321,7 +321,7 @@ impl Editor {
     /// A value's cell: what it is, by its type; a field while it's typed in.
     fn prop_value_el(&self, key: &str, v: &Value, kind: Option<Kind>, editing: Option<&(PropEdit, Entity<TextField>)>, cx: &mut Context<Self>) -> AnyElement {
         let ro = self.read_only;
-        let text_sm = crate::table::style::text_sm();
+        let text_sm = crate::design::geo().text;
         let cell = |id: String| div().id(SharedString::from(id)).flex_1().min_w_0().min_h(px(row_h())).px(px(8.)).flex().items_center().rounded(px(geo().field_sm_r)).cursor_default()
             .text_size(px(text_sm)).text_color(Theme::text());
         let typing = |w: &PropEdit| matches!(editing, Some((e, _)) if e == w);

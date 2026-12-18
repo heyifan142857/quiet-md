@@ -94,7 +94,7 @@ pub(crate) fn saw(op: Op) {
     if let Some(r) = roots.iter_mut().find(|r| path.starts_with(&r.dir)) { if quiet { r.synced.push(op) } else { r.pending.push(op) } }
 }
 
-/// `p` relative to `dir`, `/`-separated; None for what isn't a library file (Quiet's own `.quiet/`, a temporary file).
+/// `p` relative to `dir`, `/`-separated; None for what isn't a library file (Quiet's own `.inkfold/`, a temporary file).
 fn rel(dir: &Path, p: &Path) -> Option<String> {
     let r = p.strip_prefix(dir).ok()?;
     let s = r.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
@@ -223,30 +223,20 @@ pub fn flush(dir: &Path) {
         if r.pending.is_empty() && r.synced.is_empty() { return }
         (r.library.clone(), std::mem::take(&mut r.pending), std::mem::take(&mut r.synced))
     };
-    let actor = crate::provenance::actor();
     let t = now_ms();
     let ops: Vec<(Op2, u64)> = ops.iter().filter_map(|o| relative(dir, o)).map(|o| (o, t)).collect();
-    let who = actor.kind.is_agent().then(|| actor.writer_name());
-    match actor.kind {
-        crate::provenance::ActorKind::Sync | crate::provenance::ActorKind::External => {}
-        _ if ops.is_empty() => {}
-        _ => {
-            // Quiet's own saves only mark or take away notes: most touch none, and nothing is copied or written then.
-            let held = notes(&library);
-            if who.is_some() || affects(&held, &ops) {
-                let mut n = (*held).clone();
-                let b = batch();
-                apply(&mut n, &ops, who.as_deref().map(|w| (w, b.as_str())));
-                save(&library, n)
-            }
-        }
+    let held = notes(&library);
+    if affects(&held, &ops) {
+        let mut n = (*held).clone();
+        apply(&mut n, &ops, None);
+        save(&library, n);
     }
     // The folder's own history (`objects`): what was written, as files now, by whom the notes say.
     let paths = |ops: &[Op2]| -> Vec<String> { ops.iter().flat_map(|o| match o { Op2::Write(p) | Op2::Remove(p) => vec![p.clone()], Op2::Rename(a, b) => vec![a.clone(), b.clone()] }).collect() };
     let ops: Vec<Op2> = ops.into_iter().map(|(o, _)| o).collect();
     let moves: Vec<(String, String)> = ops.iter().filter_map(|o| match o { Op2::Rename(a, b) => Some((a.clone(), b.clone())), _ => None }).collect();
     let theirs = paths(&synced.iter().filter_map(|o| relative(dir, o)).collect::<Vec<_>>());
-    crate::objects::flushed(dir, &paths(&ops), &moves, &theirs, actor.kind, &|ps| trailer(&notes(&library), ps));
+    crate::objects::flushed(dir, &paths(&ops), &moves, &theirs, &|ps| trailer(&notes(&library), ps));
 }
 #[cfg(target_family = "wasm")]
 pub fn flush(_dir: &Path) {}
@@ -300,7 +290,7 @@ pub fn parse(message: &str) -> Vec<(String, String, Vec<String>)> {
     }).collect()
 }
 
-/// The library `dir` holds (its `.quiet/format.json` id), for the sync engine.
+/// The library `dir` holds (its `.inkfold/format.json` id), for the sync engine.
 pub fn library_of(dir: &Path) -> Option<String> {
     #[derive(Deserialize)]
     struct Marker { #[serde(default)] id: String }

@@ -3,7 +3,7 @@
 # Everything between the table header and the next section is replaced; the rest stays.
 set -e
 cd "$(dirname "$0")/.."
-cargo metadata --locked --format-version 1 | python3 -c '
+cargo metadata --filter-platform x86_64-unknown-linux-gnu --locked --format-version 1 | python3 -c '
 import json, sys, re
 m = json.load(sys.stdin)
 ws = set(m["workspace_members"])

@@ -1,6 +1,6 @@
 //! 本机对象库 (docs/design/history-and-sync.md §5.1): a top-level folder's own history,
 //! in the objects cloud sync uses (`remote::cloud::object`: the same kinds, encodings
-//! and ids), kept in the folder itself at `.quiet/objects/` so it goes wherever the
+//! and ids), kept in the folder itself at `.inkfold/objects/` so it goes wherever the
 //! folder goes (a copy, iCloud, Dropbox).
 //!
 //! Two kinds of file, so a sync drive never sees one file changed on two devices:
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// The folder under `.quiet/`.
+/// The folder under `.inkfold/`.
 pub const DIR: &str = "objects";
 /// Files past this keep their id only (as the snapshots' limit was).
 pub const BLOB_LIMIT: u64 = 20 << 20;
@@ -56,7 +56,7 @@ pub struct HeadFile {
     /// versions follow it back past a rename (`versions_of`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moves: Vec<(String, String)>,
-    /// The line the old per-page snapshots (`.quiet/history/`) were imported into (`import`).
+    /// The line the old per-page snapshots (`.inkfold/history/`) were imported into (`import`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<Sha>,
     /// 删除版本: versions hidden here, `<commit>:<path>` (`hide`). Their contents go when no kept
@@ -104,7 +104,7 @@ pub struct Seen {
     pub device_name: String,
 }
 
-/// An old snapshot to import: a page's text kept under `.quiet/history/<id>/<name>`, put at the
+/// An old snapshot to import: a page's text kept under `.inkfold/history/<id>/<name>`, put at the
 /// page's path now.
 pub struct Snap { pub key: String, pub ms: u64, pub rel: String, pub file: PathBuf, pub label: Option<String> }
 
@@ -133,11 +133,11 @@ pub struct Objects { dir: PathBuf, root: PathBuf, device: String, device_name: S
 pub const BASELINE: &str = "Quiet-Baseline";
 
 /// Paths recorded: the folder's files.
-/// Quiet's own `.quiet/` (its metadata, trash, this store) is never part of a folder's history.
-pub fn recorded(rel: &str) -> bool { !(rel.is_empty() || rel == ".quiet" || rel.starts_with(".quiet/")) }
+/// Quiet's own `.inkfold/` (its metadata, trash, this store) is never part of a folder's history.
+pub fn recorded(rel: &str) -> bool { !(rel.is_empty() || rel == ".inkfold" || rel.starts_with(".inkfold/")) }
 
 impl Objects {
-    /// The store of the folder at `root` (its `.quiet/` is `quiet_dir`), as `device` writes it.
+    /// The store of the folder at `root` (its `.inkfold/` is `quiet_dir`), as `device` writes it.
     pub fn at(root: &Path, quiet_dir: &Path, device: &str, device_name: &str) -> Objects {
         Objects { dir: quiet_dir.join(DIR), root: root.to_path_buf(), device: device.into(), device_name: device_name.into() }
     }
@@ -658,7 +658,6 @@ impl Objects {
 #[cfg(not(target_family = "wasm"))]
 mod live {
     use super::*;
-    use crate::provenance::ActorKind;
     use std::sync::Mutex;
 
     /// The folders recording, each with its 保留份数 (`Settings::history_limit`) and when it was last pruned.
@@ -703,7 +702,7 @@ mod live {
     }
 
     /// Whether the store records at all: on (0.2.6), `QUIET_OBJECTS=0` turns it off (the old
-    /// per-page snapshots in `.quiet/history/` then, as before).
+    /// per-page snapshots in `.inkfold/history/` then, as before).
     pub fn wanted() -> bool {
         #[cfg(test)]
         if SNAPSHOTS.with(|s| s.get()) { return false }
@@ -713,7 +712,7 @@ mod live {
     #[cfg(test)]
     thread_local! { static SNAPSHOTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
-    /// Tests of the old per-page snapshots (`.quiet/history/`): `f` with the object store off on this thread.
+    /// Tests of the old per-page snapshots (`.inkfold/history/`): `f` with the object store off on this thread.
     #[cfg(test)]
     pub fn snapshots<R>(f: impl FnOnce() -> R) -> R {
         SNAPSHOTS.with(|s| s.set(true));
@@ -739,7 +738,6 @@ mod live {
             (None, None) => return,
         };
         drop(roots);
-        if crate::provenance::actor().kind != ActorKind::App { return }
         let root = root.to_path_buf();
         let root_key = root.clone();
         let start = move || {
@@ -755,7 +753,7 @@ mod live {
         if cfg!(test) { start() } else if let Ok(h) = std::thread::Builder::new().name("objects-baseline".into()).spawn(start) { let mut r = RUNNING.lock().unwrap(); r.retain(|(_, h)| !h.is_finished()); r.push((root_key, h)); }
     }
 
-    /// The old snapshots of the folder's pages (`.quiet/history/<id>/`), at each page's path now.
+    /// The old snapshots of the folder's pages (`.inkfold/history/<id>/`), at each page's path now.
     fn snaps(root: &Path, pages: &std::collections::HashMap<String, String>) -> Vec<Snap> {
         let quiet = root.join(crate::store::INTERNAL);
         let Ok(rd) = crate::vfs::read_dir(quiet.join("history")) else { return vec![] };
@@ -825,7 +823,7 @@ mod live {
     /// (`synced`, another device's changes taken in). An agent's batch is a commit (its round's
     /// others join it); Quiet's own saves one at most every `COMMIT_EVERY_MS`, the rest when the folder
     /// closes (`close`); sync's a commit of their own, after what was yours.
-    pub fn flushed(root: &Path, paths: &[String], moves: &[(String, String)], synced: &[String], actor: ActorKind, message: &dyn Fn(&[String]) -> String) {
+    pub fn flushed(root: &Path, paths: &[String], moves: &[(String, String)], synced: &[String], message: &dyn Fn(&[String]) -> String) {
         if !on(root) { return }
         let o = store(root);
         let now = crate::time::now_ms();
@@ -844,7 +842,7 @@ mod live {
             if paths.is_empty() { return Ok(()) }
             o.note_moves(moves)?;
             o.note(paths)?;
-            if actor.is_agent() || o.due(now) { o.commit_pending(message, now)?; }
+            if o.due(now) { o.commit_pending(message, now)?; }
             Ok(())
         })();
         // Never in the way of the write itself: a history that missed this batch picks the files up when next written.
@@ -903,7 +901,7 @@ pub use live::{asked, before_sync, budget, close, enable, flushed, keep, lost_to
 pub use live::snapshots;
 
 /// What a folder's history starts from, from its store: its 保留份数 and its pages (id → path
-/// in the folder), for the old snapshots under `.quiet/history/<id>/`.
+/// in the folder), for the old snapshots under `.inkfold/history/<id>/`.
 pub struct Setup { pub limit: usize, pub pages: std::collections::HashMap<String, String> }
 #[cfg(target_family = "wasm")]
 pub fn enable(_root: &Path, _setup: Option<Setup>) {}

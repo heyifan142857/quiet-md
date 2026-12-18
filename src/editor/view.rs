@@ -24,13 +24,9 @@ const BLINK_FOR: Duration = Duration::from_secs(10);
 
 pub enum EditorEvent {
     Changed,
-    /// An Obsidian `.base`'s table (#498): rows made, renamed or deleted, for the library to do as a
-    /// folder table's are (`folder_table.rs`), in folder `.0`.
-    FolderOps(std::path::PathBuf, Entity<crate::table::BaseState>, Vec<fdl_core::table::folder::Change>),
-    /// An Obsidian `.base`'s row opened: the page at that path.
-    OpenPath(std::path::PathBuf),
     /// ⌘S: write to disk now instead of waiting for the autosave debounce.
     Save,
+    VimClose,
     /// Toolbar 更多 → 文档库内搜索: the search dialog with this query.
     Search(String),
     /// 展开目录 / 收起目录, remembered per document.
@@ -38,8 +34,6 @@ pub enum EditorEvent {
     /// A 子页面列表 item or an @文档 link was clicked.
     OpenDoc(String),
     OpenRelative(String),
-    /// An attachment Quiet edits itself (`local_files::opens_here`): in a window of its own.
-    OpenFile(std::path::PathBuf),
     /// A 反向引用 line: that document, scrolled to its nth block.
     OpenDocAt(String, usize),
     /// The reference list's close button.
@@ -59,9 +53,8 @@ pub enum EditorEvent {
     /// A 数据库 made, trashed or restored a note for a 笔记 cell: the library's lists are read again.
     LibraryChanged,
     /// A note edited in a 数据库's record panel was saved: its row follows.
-    NoteSaved(Box<crate::table::NoteSaved>),
     /// A pick on a cloud sync conflict bar: the record it settles and what to keep.
-    CloudPick(std::path::PathBuf, crate::cloud::Keep),
+    CloudPick(std::path::PathBuf, crate::conflict::Keep),
 }
 
 /// A child page shown by 子页面列表 blocks.
@@ -145,9 +138,6 @@ pub enum Menu {
     CellBg,
     /// The LaTeX editor of the equation at `offset`.
     Equation { block: BlockId, offset: usize },
-    /// 编辑封面 and its 选择图片 panel (官方图库 / 本地上传).
-    CoverEdit,
-    CoverPick { upload: bool },
     /// A click on the 文档信息 row: 选择要展示的文档信息, 隐藏文档信息.
     Info,
     /// 按钮设置 of the button at `offset`.
@@ -303,13 +293,12 @@ pub struct Editor {
     pub emoji_bar: std::rc::Rc<crate::design::ScrollBar>,
     /// The emoji search box was clicked or typed into (draws its focus ring).
     pub emoji_search_active: bool,
-    pub(super) cover_ui: super::cover::CoverUi,
     /// 属性 panel under the title (`props.rs`).
     pub(super) props_ui: super::props::PropsUi,
     pub find: Option<super::find::Find>,
+    pub(super) command_field: Entity<TextField>,
+    pub(super) command_open: bool,
     pub find_field: Entity<TextField>,
-    /// 评论: the column, the selected thread, the cards' inputs (`comments.rs`).
-    pub cm: super::comments::CommentUi,
     pub replace_field: Entity<TextField>,
     /// 页宽设置 of this document.
     /// The document's own 页宽; `None` follows 设置 › 外观 › 默认页宽.
@@ -378,17 +367,14 @@ pub struct Editor {
     pub(super) caption_editing: Option<BlockId>,
     /// Code blocks' language buttons, window bounds as last drawn: the language menu hangs from them.
     pub(super) lang_btns: Rc<RefCell<HashMap<BlockId, Bounds<Pixels>>>>,
-    pub(super) img: super::image::ImageUi,
+    pub(super) window: AnyWindowHandle,
     pub(super) cd: super::countdown::CdUi,
-    pub(super) boards: super::board::BoardUi,
-    pub(super) datatables: super::datatable::DataTablesUi,
     /// A standalone 数据库 (`.sqlite`): its table fills the pane.
     pub table_file: bool,
     /// An `.html` page (#438), at this path: read only, never saved, with 在浏览器中打开 under its title.
     pub html_file: Option<std::path::PathBuf>,
     pub(super) btn: super::button::BtnUi,
     pub(super) rm: super::reminder::RmUi,
-    pub(super) file: super::file::FileUi,
     /// Numbers of auto-numbered headings, refreshed each frame.
     pub(super) heading_orders: rustc_hash::FxHashMap<BlockId, String>,
     /// (rows, cols) under the pointer in the "+" panel's table / column size picker.
@@ -416,7 +402,7 @@ pub struct Editor {
     pub diff_marks: Option<std::collections::HashMap<BlockId, fdl_core::changes::Change>>,
     /// Cloud sync's conflict bars over this document (`cloud::ui::conflict`), which show the other
     /// side, and where each sits as last placed (`cloud_place`).
-    pub cloud_bars: Vec<crate::cloud::ui::conflict::Bar>,
+    pub cloud_bars: Vec<crate::conflict::Bar>,
     pub cloud_open: std::collections::HashSet<usize>,
     pub(super) cloud_place: CloudPlace,
     /// The 文档信息 row under the title.
@@ -445,7 +431,7 @@ pub struct CloudPlace { pub key: Option<(u64, u64)>, pub at: rustc_hash::FxHashM
 
 impl Editor {
     /// New conflict bars for this document (none: they all go).
-    pub fn set_cloud_bars(&mut self, bars: Vec<crate::cloud::ui::conflict::Bar>, cx: &mut Context<Self>) {
+    pub fn set_cloud_bars(&mut self, bars: Vec<crate::conflict::Bar>, cx: &mut Context<Self>) {
         if bars == self.cloud_bars { return }
         self.cloud_bars = bars;
         self.cloud_open.clear();
@@ -458,7 +444,7 @@ impl Editor {
         let Some(b) = self.cloud_bars.first() else { return };
         // not back to where it was left (阅读位置, on its first frame), as a find hit does
         self.restore_top = None;
-        match crate::cloud::ui::conflict::locate(&self.core.doc, &b.place).filter(|_| crate::cloud::ui::conflict::found(&self.core.doc, &b.place)) {
+        match crate::conflict::locate(&self.core.doc, &b.place).filter(|_| crate::conflict::found(&self.core.doc, &b.place)) {
             Some((id, _)) => self.scroll_to_block(id, cx),
             // over the title (the head, a whole file, a place edited since): the page's very top
             None => { self.reveal = None; self.list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: px(0.) }); cx.notify() }
@@ -477,8 +463,8 @@ impl Editor {
             self.cloud_place.stale.clear();
             for (i, b) in self.cloud_bars.iter().enumerate() {
                 // edited since, its blocks gone: over the title, saying so (`conflict::found`)
-                if !crate::cloud::ui::conflict::found(&self.core.doc, &b.place) { self.cloud_place.stale.insert(i); self.cloud_place.head.push(i); continue }
-                match crate::cloud::ui::conflict::locate(&self.core.doc, &b.place) {
+                if !crate::conflict::found(&self.core.doc, &b.place) { self.cloud_place.stale.insert(i); self.cloud_place.head.push(i); continue }
+                match crate::conflict::locate(&self.core.doc, &b.place) {
                     Some((id, after)) => self.cloud_place.at.entry(id).or_default().push((i, after)),
                     None => self.cloud_place.head.push(i),
                 }
@@ -498,11 +484,11 @@ impl Editor {
         let can_edit = true;
         let mut col = div().w_full().flex().flex_col();
         for i in list {
-            let bar = &crate::cloud::ui::conflict::Bar { stale: self.cloud_place.stale.contains(&i), ..self.cloud_bars[i].clone() };
+            let bar = &crate::conflict::Bar { stale: self.cloud_place.stale.contains(&i), ..self.cloud_bars[i].clone() };
             let record = bar.record.clone();
-            let pick = cx.listener(move |_: &mut Editor, keep: &crate::cloud::Keep, _, cx| cx.emit(EditorEvent::CloudPick(record.clone(), *keep)));
+            let pick = cx.listener(move |_: &mut Editor, keep: &crate::conflict::Keep, _, cx| cx.emit(EditorEvent::CloudPick(record.clone(), *keep)));
             let fold = cx.listener(move |e: &mut Editor, _: &(), _, cx| { if !e.cloud_open.remove(&i) { e.cloud_open.insert(i); } cx.notify(); });
-            col = col.child(crate::cloud::ui::conflict::bar_el(format!("cloud-bar-{}-{i}", cx.entity_id()), bar, self.cloud_open.contains(&i), can_edit,
+            col = col.child(crate::conflict::bar_el(format!("cloud-bar-{}-{i}", cx.entity_id()), bar, self.cloud_open.contains(&i), can_edit,
                 move |keep, window, cx| pick(&keep, window, cx), move |window, cx| fold(&(), window, cx)));
         }
         Some(col.into_any_element())
@@ -540,6 +526,11 @@ impl Editor {
             f.line_height = 24.;
             f
         });
+        let command_field = cx.new(|cx| {
+            let mut field = TextField::new("", cx);
+            field.vim_command = true;
+            field
+        });
         let find_field = cx.new(|cx| TextField::new("在文档内查找", cx));
         let replace_field = cx.new(|cx| TextField::new("请输入文字", cx));
         let number_field = cx.new(|cx| TextField::new("编号", cx));
@@ -555,7 +546,7 @@ impl Editor {
         let focus = cx.focus_handle().tab_stop(true);
         let mut subs = vec![
             // the caret blinks only while it is focused in the front window (`restart_blink`)
-            cx.on_focus(&focus, window, |e, window, cx| { e.quiet_blur(); e.restart_blink(window, cx) }),
+            cx.on_focus(&focus, window, |e, window, cx| { e.restart_blink(window, cx) }),
             cx.observe_window_activation(window, |e, window, cx| { e.restart_blink(window, cx); cx.notify(); }),
             cx.subscribe_in(&number_field, window, |this, _, ev: &TextFieldEvent, window, cx| {
                 if !matches!(this.menu, Some(Menu::OrderedNumber { edit: true, .. })) { return }
@@ -565,6 +556,8 @@ impl Editor {
                     _ => cx.notify(),
                 }
             }),
+            cx.on_blur(&command_field.focus_handle(cx), window, |this, _, cx| { this.command_open = false; cx.notify(); }),
+            cx.subscribe_in(&command_field, window, |this, _, ev: &TextFieldEvent, window, cx| this.command_event(ev, window, cx)),
             cx.subscribe_in(&find_field, window, |this, _, ev: &TextFieldEvent, window, cx| this.on_find_event(ev, window, cx)),
             cx.subscribe_in(&replace_field, window, |this, _, ev: &TextFieldEvent, window, cx| match ev {
                 TextFieldEvent::Cancel => this.close_find(window, cx),
@@ -623,8 +616,6 @@ impl Editor {
         subs.extend(btn_subs);
         let (rm, rm_subs) = super::reminder::RmUi::new(window, cx);
         subs.extend(rm_subs);
-        let (cm, cm_subs) = super::comments::CommentUi::new(window, cx);
-        subs.extend(cm_subs);
         let mut e = Editor {
             core: Core::new(doc),
             focus: focus.clone(),
@@ -697,9 +688,10 @@ impl Editor {
             emoji_scroll: ScrollHandle::new(),
             emoji_bar: std::rc::Rc::new(crate::design::ScrollBar::rounded(0.)),
             emoji_search_active: false,
-            cover_ui: super::cover::CoverUi::new(),
             props_ui: Default::default(),
             find: None,
+            command_field,
+            command_open: false,
             find_field,
             replace_field,
             page_width,
@@ -739,8 +731,7 @@ impl Editor {
             captions: HashMap::new(),
             caption_editing: None,
             lang_btns: Rc::default(),
-            img: super::image::ImageUi::new(window.window_handle(), cx),
-            file: super::file::FileUi::new(),
+            window: window.window_handle(),
             heading_orders: Default::default(),
             size_pick: (0, 0),
             modified,
@@ -760,13 +751,10 @@ impl Editor {
             info_bounds: Default::default(),
             restore_top: None,
             cd,
-            boards: Default::default(),
-            datatables: Default::default(),
             table_file: false,
             html_file: None,
             btn,
             rm,
-            cm,
             vim: Default::default(),
             spell: Default::default(),
             which_key: (false, None, false),
@@ -892,7 +880,6 @@ impl Editor {
     pub fn receive_document(&mut self, core: &Core, cx: &mut Context<Self>) {
         let sel = self.core.sel;
         let generation = self.core.generation;
-        let board_at = self.open_board_at();
         self.core = core.clone();
         self.core.sel = sel;
         self.core.block_sel = None;
@@ -912,7 +899,6 @@ impl Editor {
         self.ro_doc = self.read_only.then(|| self.core.doc.clone());
         self.vim.reset_for_document();
         (self.which_key.0, self.which_key.1) = (false, None);
-        self.follow_open_board(board_at, cx);
         self.refresh_find(false, cx);
         cx.notify();
     }
@@ -1442,22 +1428,7 @@ impl Editor {
                 self.changed(window, cx);
                 return self.open_countdown(nid, window, cx);
             }
-            // an empty board, opened over the window at once
-            SlashKind::Board => {
-                let nid = self.core.insert_block(Block::new(BlockKind::Board(std::sync::Arc::default()), RichText::default()));
-                let p = self.core.ensure_paragraph_after(nid);
-                self.core.sel = Selection::caret(Pos::new(p, 0));
-                self.changed(window, cx);
-                return self.open_board(nid, window, cx);
-            }
-            // an empty 数据库 in a file of its own, shown in the page
-            SlashKind::DataTable => {
-                let Some(src) = new_table_file() else { return };
-                let nid = self.core.insert_block(Block::new(BlockKind::DataTable(crate::table::TableRef::new(src)), RichText::default()));
-                let p = self.core.ensure_paragraph_after(nid);
-                self.core.sel = Selection::caret(Pos::new(p, 0));
-                return self.changed(window, cx);
-            }
+            SlashKind::Board | SlashKind::DataTable | SlashKind::Image | SlashKind::File => return,
             SlashKind::Table => {
                 let (rows, cols) = size.unwrap_or((3, 3));
                 self.insert_table(rows, cols)
@@ -1473,8 +1444,6 @@ impl Editor {
                 self.core.ensure_paragraph_after(nid);
                 self.core.sel = Selection::caret(Pos::new(first, 0));
             }
-            SlashKind::Image => self.pick_image(window, cx),
-            SlashKind::File => self.pick_files(window, cx),
             SlashKind::Link => {
                 let h = self.core.sel.head;
                 self.open_link_panel(h.block, h.offset..h.offset, false, window, cx);
@@ -1499,56 +1468,8 @@ impl Editor {
         self.core.sel = Selection::caret(Pos::new(first, 0));
     }
 
-    /// Several at once, inserted in the order picked (#634).
-    pub(super) fn pick_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let rx = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: Some(crate::settings::text("插入图片").into()),
-            // what a picture block takes (Android's picker then lists pictures only, not every file)
-            extensions: Some(super::image::PICKABLE.iter().map(|e| SharedString::from(*e)).collect()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = rx.await {
-                let _ = this.update_in(cx, |e, window, cx| e.insert_image_files(&paths, window, cx));
-            }
-        })
-        .detach();
-    }
 
-    /// Picked pictures: one alone after the caret's block; several as a small gallery (#603), one undo step.
-    fn insert_image_files(&mut self, paths: &[std::path::PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-        if paths.len() < 2 {
-            for p in paths { self.insert_image_file(p, window, cx) }
-            return;
-        }
-        let mut blocks = vec![];
-        for p in paths {
-            match super::image::image_block_from_file(p) {
-                Ok(mut b) => { self.size_new_image(&mut b); blocks.push(b) }
-                Err(msg) => self.toast(msg, cx),
-            }
-        }
-        if blocks.is_empty() { return }
-        let mut blocks = self.gallery(blocks, Some(self.core.sel.head.block));
-        blocks.push(Block::text(""));
-        self.core.paste_blocks(blocks);
-        self.changed(window, cx);
-    }
 
-    /// A picked picture: its copy in the assets keeps its name, as a dropped one's does.
-    fn insert_image_file(&mut self, p: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
-        let mut b = match super::image::image_block_from_file(p) {
-            Ok(b) => b,
-            Err(msg) => return self.toast(msg, cx),
-        };
-        self.size_new_image(&mut b);
-        let nid = self.core.insert_block(b);
-        let p = self.core.ensure_paragraph_after(nid);
-        self.core.sel = Selection::caret(Pos::new(p, 0));
-        self.changed(window, cx);
-    }
 
     // ---- links, languages, colors
 
@@ -2215,9 +2136,6 @@ impl Editor {
         }
         // a key's edit ends a composition: its range would outlive the text (#505)
         self.marked = None;
-        if self.cropping() {
-            return self.cancel_crop(cx);
-        }
         if self.core.cell_sel.is_some() {
             self.core.table_clear_cells();
         } else if self.core.in_block_mode() {
@@ -2237,9 +2155,6 @@ impl Editor {
         }
         // a key's edit ends a composition: its range would outlive the text (#505)
         self.marked = None;
-        if self.cropping() {
-            return self.cancel_crop(cx);
-        }
         if self.core.cell_sel.is_some() {
             self.core.table_clear_cells();
         } else if self.core.in_block_mode() {
@@ -2257,9 +2172,6 @@ impl Editor {
         }
         // a key's edit ends a composition: its range would outlive the text (#505)
         self.marked = None;
-        if self.cropping() {
-            return self.cancel_crop(cx);
-        }
         if self.core.in_block_mode() {
             self.core.delete_selected_blocks();
         } else {
@@ -2275,9 +2187,6 @@ impl Editor {
         }
         // a key's edit ends a composition: its range would outlive the text (#505)
         self.marked = None;
-        if self.cropping() {
-            return self.cancel_crop(cx);
-        }
         if self.core.in_block_mode() {
             self.core.delete_selected_blocks();
         } else if self.core.sel.is_collapsed() {
@@ -2302,9 +2211,6 @@ impl Editor {
         }
         // a key's edit ends a composition: its range would outlive the text (#505)
         self.marked = None;
-        if self.cropping() {
-            return self.cancel_crop(cx);
-        }
         if self.core.in_block_mode() {
             self.core.delete_selected_blocks();
         } else {
@@ -2318,9 +2224,6 @@ impl Editor {
         self.pointer_hidden = true;
         if !self.guard(window, cx) || self.list_menu_key(ListKey::Enter, window, cx) {
             return;
-        }
-        if self.cropping() {
-            return self.save_crop(true, window, cx);
         }
         if self.core.in_block_mode() {
             self.core.enter_from_block_sel();
@@ -2424,7 +2327,6 @@ impl Editor {
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.preview || self.history_drawer { cx.emit(EditorEvent::HistoryEscape); return true }
-        if self.cropping() { self.cancel_crop(cx); return true }
         if self.mention.is_some() || self.slash.is_some() || self.menu.is_some() {
             self.mention = None; self.slash = None; self.menu = None; self.menu_hovered = false;
         } else if self.touch.menu || self.touch.format {
@@ -2456,9 +2358,6 @@ impl Editor {
         if self.preview || self.history_drawer {
             cx.emit(EditorEvent::HistoryEscape);
             return;
-        }
-        if self.cropping() {
-            return self.cancel_crop(cx);
         }
         if self.mention.is_some() {
             self.mention = None;
@@ -2496,9 +2395,6 @@ impl Editor {
         if !self.guard(window, cx) {
             return;
         }
-        if self.cropping() {
-            self.save_crop(false, window, cx);
-        }
         self.slash = None;
         self.core.select_all();
         self.toolbar_hidden = false;
@@ -2512,20 +2408,6 @@ impl Editor {
         true
     }
 
-    /// The image toolbar's 复制: that image alone, as ⌘C copies it when it
-    /// is block-selected. ⌘C itself is unchanged.
-    pub(super) fn copy_image(&mut self, id: BlockId, cx: &mut Context<Self>) -> bool {
-        let Some(b) = self.core.block(id).cloned() else { return false };
-        let doc = Document { blocks: vec![b], ..Default::default() };
-        let (text, xml) = (doc.plain_text(), docxml::serialize(&doc));
-        // A script's stand-in clipboard (devtools `clip`) instead of the system one.
-        if let Some(f) = crate::clipboard::FAKE_CLIPBOARD.lock().unwrap().as_mut() {
-            *f = crate::clipboard::FakeClipboard { text: xml, ..Default::default() };
-            return true;
-        }
-        cx.write_to_clipboard(crate::clipboard::copied(text, xml, &doc.blocks));
-        true
-    }
 
     /// 复制为 Markdown (#60): the selection, or the whole document when
     /// nothing is selected, as Markdown text only.
@@ -2584,8 +2466,6 @@ impl Editor {
         if !self.guard(window, cx) {
             return;
         }
-        // words selected in a comment card: those, not the page's selection
-        if self.copy_card_words(cx) { return }
         self.copy_selection(cx);
     }
 
@@ -2625,148 +2505,15 @@ impl Editor {
         }
         self.marked = None;
         let fake = crate::clipboard::FAKE_CLIPBOARD.lock().unwrap().clone();
-        let item = if fake.is_some() { None } else { cx.read_from_clipboard() };
-        let (text, meta, image) = match (&fake, &item) {
-            (Some(f), _) => (Some(f.text.clone()), None, (!f.images.is_empty()).then(|| f.images.iter().collect::<Vec<_>>())),
-            (None, Some(item)) => {
-                let s = item.entries().iter().find_map(|e| match e {
-                    ClipboardEntry::String(s) => Some(s),
-                    _ => None,
-                });
-                let images: Vec<_> = item.entries().iter().filter_map(|e| match e {
-                    ClipboardEntry::Image(img) => Some(img),
-                    _ => None,
-                }).collect();
-                let image = (!images.is_empty()).then_some(images);
-                (s.map(|s| s.text().clone()), s.and_then(|s| s.metadata_json::<String>()), image)
-            }
-            (None, None) => return,
-        };
-        // A macOS file copy (including WeChat) can contain only native file
-        // references. GPUI returns these before looking for bitmap data.
-        let file_refs = item.as_ref().and_then(|item| item.entries().iter().find_map(|entry| match entry {
-            ClipboardEntry::ExternalPaths(files) => Some(files.paths()),
+        let text = fake.map(|f| f.text).or_else(|| cx.read_from_clipboard()?.entries().iter().find_map(|entry| match entry {
+            ClipboardEntry::String(s) => Some(s.text().clone()),
             _ => None,
         }));
-        // A picture file copied in the Finder comes with a bitmap too (its icon, a small thumbnail):
-        // the file itself wins while it can be read; WeChat's, out of reach, still gives its bitmap
-        // (#450, from Acaibird's patch).
-        let originals = file_refs.is_some_and(|f| !f.is_empty() && f.iter().all(|p| super::image::is_local_image_file(p)));
-        // Over selected blocks (⌘A twice) the paste replaces them (#632), in one undo step.
+        let Some(text) = text.filter(|t| !t.is_empty()) else { return };
         let over_blocks = self.core.in_block_mode();
-        if over_blocks {
-            self.core.begin_group();
-            self.core.paste_over_block_sel();
-        }
-        let head = self.core.sel.head.block;
-        let rich_target = head != TITLE && !self.core.is_code(head);
-        // Into a Markdown file only what it can keep (no 高亮块, 分栏, attachments, 提醒 ...).
-        let md = self.markdown;
-        let keep = |b: Vec<Block>| if md { crate::markdown::keepable(b) } else { b };
-        let internal = meta.and_then(|xml| docxml::parse(&xml).ok()).map(|d| keep(d.blocks)).filter(|b| !b.is_empty());
-        let plain = plain || (text_only && internal.is_none() && image.is_none() && file_refs.is_none_or(|f| f.is_empty()));
-        // Board JSON (elements copied from a board, ours or excalidraw.com's, or a whole
-        // `.excalidraw`): a 画板 block holding them, its pictures put into `.assets`.
-        // A Markdown file can't keep a board: it takes the text.
-        if !plain && !md && rich_target && internal.is_none() && let Some(mut bd) = text.as_deref().and_then(crate::whiteboard::Board::from_clipboard) {
-            crate::board::tools::image::store_inline_files(&mut bd.files, None);
-            self.core.paste_blocks(vec![Block::new(BlockKind::Board(std::sync::Arc::new(bd)), RichText::default()), Block::text("")]);
-            self.slash = None;
-            return self.changed(window, cx);
-        }
-        let html = match &fake {
-            Some(f) => f.html.clone(),
-            // HTML that lost the text's formulas gives way to the text (`paste::rich_paste`).
-            None if !plain && internal.is_none() && rich_target => crate::clipboard::clipboard_html(item.as_ref()),
-            None => None,
-        };
-        let html = html.filter(|_| !plain && rich_target).map(|h| {
-            let mut b = keep(crate::paste::html_to_blocks(&h));
-            super::image::localize_pasted_images(&mut b);
-            b
-        });
-        let html = if plain || !rich_target { None } else { crate::paste::rich_paste(html, text.as_deref(), image.is_some()).map(keep).filter(|b| !b.is_empty()) };
-        // HTML that only restates the text (a lone link to it, or the text
-        // itself) pastes as text, so Markdown in it still converts.
-        let restates = |b: &Vec<Block>| match (b.as_slice(), &text) {
-            ([one], Some(t)) => {
-                matches!(one.kind, BlockKind::Text)
-                    && one.children.is_empty()
-                    && one.text.text == t.trim()
-                    && one.text.spans().all(|(_, m)| m.link.as_deref().is_none_or(|l| l == t.trim()) && Marks { link: None, ..m.clone() } == Marks::default())
-            }
-            _ => false,
-        };
-        if plain {
-            // ⌘⇧V: 原样粘贴. Markdown markers stay literal here — `# title`
-            // pastes as text, not as a heading. Anything that should become
-            // structure goes through ⌘V, which is the parsing path.
-            if let Some(s) = text.filter(|s| !s.is_empty()) {
-                self.core.paste_text(&s);
-            }
-        } else if let Some(b) = internal {
-            self.core.paste_blocks(b);
-        } else if let Some(svg) = text.as_deref().filter(|t| rich_target && super::image::is_svg_text(t)) {
-            // SVG code (ChatGPT's 复制 on an SVG block): the picture it draws (#648); ⌘⇧V keeps the code.
-            match super::image::image_block_from(svg.trim().as_bytes(), "svg") {
-                Ok(mut b) => { self.size_new_image(&mut b); self.core.paste_blocks(vec![b, Block::text("")]) }
-                Err(msg) => self.toast(msg, cx),
-            }
-        } else if let Some(files) = file_refs.filter(|f| rich_target && !f.is_empty() && !f.iter().all(|p| super::image::is_local_image_file(p))) {
-            // Files besides pictures (a PDF copied in the Finder; any file pasted on the web):
-            // in as a drop puts them, the pictures first and the rest as attachments after them.
-            let (files, target) = (files.to_vec(), self.caret_drop());
-            self.slash = None;
-            if over_blocks { self.core.end_group(); }
-            return self.insert_files(&files, target, None, window, cx);
-        } else if let Some(b) = html.filter(|b| !restates(b)) {
-            let remote = super::image::pasted_remote(&b);
-            if fake.is_none() { super::image::note_pasted_page(&remote, crate::clipboard::clipboard_source_url(item.as_ref())); }
-            self.core.paste_blocks(b);
-            self.adopt_pasted(remote, cx);
-        } else if let Some(images) = image.filter(|_| rich_target && !originals) {
-            let mut blocks = Vec::new();
-            for img in images {
-                match super::image::clipboard_image_data(img).and_then(|(bytes, ext)| super::image::image_block_from(&bytes, ext)) {
-                    Ok(mut b) => { self.size_new_image(&mut b); blocks.push(b) }
-                    Err(msg) => self.toast(msg, cx),
-                }
-            }
-            if !blocks.is_empty() {
-                // Split at the caret, replace the selection and keep a typing
-                // position after the images, all in one undo step.
-                let mut blocks = self.gallery(blocks, Some(self.core.sel.head.block));
-                blocks.push(Block::text(""));
-                self.core.paste_blocks(blocks);
-            }
-        } else {
-            let files = if !rich_target {
-                None
-            } else if let Some(paths) = file_refs.filter(|paths| !paths.is_empty()) {
-                paths.iter().all(|p| super::image::is_local_image_file(p)).then(|| paths.to_vec())
-            } else {
-                text.as_deref().and_then(|s| {
-                    s.lines().map(str::trim).filter(|line| !line.is_empty())
-                        .map(super::image::local_image_path).collect::<Option<Vec<_>>>()
-                }).filter(|paths| !paths.is_empty())
-            };
-            if let Some(files) = files {
-                let mut blocks = Vec::new();
-                for file in files {
-                    match super::image::image_block_from_file(&file) {
-                        Ok(mut b) => { self.size_new_image(&mut b); blocks.push(b) }
-                        Err(msg) => self.toast(msg, cx),
-                    }
-                }
-                if !blocks.is_empty() {
-                    let mut blocks = self.gallery(blocks, Some(self.core.sel.head.block));
-                    blocks.push(Block::text(""));
-                    self.core.paste_blocks(blocks);
-                }
-            } else if let Some(s) = text.filter(|s| !s.is_empty()) {
-                self.core.paste_markdown(&s);
-            }
-        }
+        if over_blocks { self.core.begin_group(); self.core.paste_over_block_sel(); }
+        self.core.checkpoint(core::EditKind::Other);
+        if plain || text_only { self.core.paste_text(&text); } else { self.core.paste_markdown(&text); }
         if over_blocks { self.core.end_group(); }
         if let Some(msg) = self.core.notice.take() {
             self.toast(msg, cx);
@@ -2776,14 +2523,9 @@ impl Editor {
     }
 
     pub(super) fn on_undo(&mut self, _: &k::Undo, window: &mut Window, cx: &mut Context<Self>) {
-        // a comment just deleted comes back first (comments are outside the page's history)
-        if self.undo_comment_delete(window, cx) {
-            return;
-        }
         if !self.guard(window, cx) {
             return;
         }
-        self.cancel_crop(cx);
         self.slash = None;
         self.marked = None;
         self.core.undo();
@@ -2795,7 +2537,6 @@ impl Editor {
         if !self.guard(window, cx) {
             return;
         }
-        self.cancel_crop(cx);
         self.slash = None;
         self.marked = None;
         self.core.redo();
@@ -2811,9 +2552,6 @@ impl Editor {
         cx.emit(EditorEvent::Save);
     }
 
-    fn on_add_comment(&mut self, _: &k::AddComment, window: &mut Window, cx: &mut Context<Self>) {
-        if self.guard(window, cx) { self.start_comment(window, cx); }
-    }
 
     fn on_bold(&mut self, _: &k::Bold, window: &mut Window, cx: &mut Context<Self>) {
         if self.guard(window, cx) {
@@ -3053,7 +2791,6 @@ impl Editor {
             .on_action(guard(cx, Self::on_redo))
             .on_action(guard(cx, Self::on_save))
             .on_action(guard(cx, Self::on_bold))
-            .on_action(guard(cx, Self::on_add_comment))
             .on_action(guard(cx, Self::on_italic))
             .on_action(guard(cx, Self::on_underline))
             .on_action(guard(cx, Self::on_strike))
@@ -3143,8 +2880,6 @@ impl Editor {
         // screen, the keyboard up (a tap that brings the keyboard back only places the caret, #642).
         let showing = self.focus.is_focused(window) && (!self.touch.on || self.read_only || window.insets().ime.bottom > px(0.));
         window.focus(&self.focus, cx);
-        self.cm.text_sel = None;
-        self.hide_peek(cx);
         let was = (showing && self.core.sel.is_collapsed()).then_some(self.core.sel.head);
         self.touch.menu = false;
         self.touch_down(ev, window, cx);
@@ -3248,11 +2983,9 @@ impl Editor {
         self.slash = None;
         self.marked = None;
         self.hide_link_card(cx);
-        self.cm.ctx_thread = None;
         if self.read_only {
             // Nothing to change, but what is selected can still be copied.
             let Some((pos, _)) = self.pos_at(ev.position) else { return cx.notify() };
-            self.cm.ctx_thread = self.comment_at(pos);
             let sel = self.core.selection_holds(pos);
             self.menu = Some(Menu::Ctx { pos: self.rel(ev.position), kind: CtxKind::ReadOnly { sel }, sub: None });
             return cx.notify();
@@ -3275,8 +3008,6 @@ impl Editor {
             return self.open_block_menu(pos.block, false, window, cx);
         }
         let in_sel = self.core.selection_holds(pos);
-        // commented words: the menu offers 删除评论 (飞书)
-        self.cm.ctx_thread = self.comment_at(pos);
         // A word with a wavy line: selected, its corrections on top of the menu.
         if !in_sel && self.spell_right_click(pos, self.rel(ev.position), window, cx) { return }
         if !in_sel {
@@ -3299,8 +3030,6 @@ impl Editor {
             TouchPhase::Started => {
                 // A link: lifted over its menu, with where it leads.
                 if self.hold_link(ev.position, cx) { window.prevent_default(); cx.stop_propagation(); return }
-                // commented words: their card, as the pointer resting on them brings it up
-                if self.hold_comment(ev.position, cx) { window.prevent_default(); cx.stop_propagation(); return }
                 let Some((pos, _)) = self.pos_at(ev.position) else { return };
                 let text = self.core.text_of(pos.block).map(|t| t.text.clone()).unwrap_or_default();
                 // An image: selected, for its toolbar (a tap opens it in the viewer); moved on from
@@ -3515,18 +3244,6 @@ impl Editor {
         if self.touch.moused() {
             cx.notify();
         }
-        if self.resizing_image() {
-            return match ev.pressed_button {
-                Some(MouseButton::Left) => self.resize_to(ev.position.x, cx),
-                _ => self.end_resize(cx),
-            };
-        }
-        if self.crop_dragging() {
-            return match ev.pressed_button {
-                Some(MouseButton::Left) => self.crop_drag_to(ev.position, ev.modifiers.shift, cx),
-                _ => self.end_crop_drag(cx),
-            };
-        }
         if self.block_drag.is_some() {
             return self.block_drag_move(ev.position, ev.pressed_button == Some(MouseButton::Left), window, cx);
         }
@@ -3557,12 +3274,10 @@ impl Editor {
         if matches!(self.menu, Some(Menu::CalloutColor { .. })) {
             return;
         }
-        if ev.pressed_button.is_none() { self.comment_peek_hover(Some(p), cx) }
         if self.read_only {
             return;
         }
         if ev.pressed_button.is_none() {
-            self.image_hover(p, cx);
             self.link_hover(Some(p), cx);
             self.button_hover(Some(p), cx);
         }
@@ -3670,10 +3385,6 @@ impl Editor {
                 self.core.menu_targets(block);
                 self.copy_selection(cx);
             }
-            BlockAct::Download => {
-                if let Some(BlockKind::File(f)) = self.core.block(block).map(|b| b.kind.clone()) { self.download_file(&f, cx); }
-                return cx.notify();
-            }
             BlockAct::Delete => {
                 self.core.menu_targets(block);
                 self.core.delete_selected_blocks();
@@ -3688,10 +3399,6 @@ impl Editor {
                 self.core.block_sel = None;
                 self.core.sel = Selection::caret(Pos::new(block, 0));
                 return self.format_json(f, window, cx);
-            }
-            BlockAct::Comment => {
-                self.core.menu_targets(block);
-                return self.start_comment(window, cx);
             }
             BlockAct::Indent => {
                 self.core.menu_targets(block);
@@ -3866,10 +3573,8 @@ pub enum BlockAct {
     Cut,
     Copy,
     /// An attachment's 下载 (the web's handle menu).
-    Download,
     Delete,
     /// 评论 on the block.
-    Comment,
     Indent,
     Outdent,
     Align(Align),
@@ -4031,7 +3736,7 @@ fn guard<A: Action, F: Fn(&mut Editor, &A, &mut Window, &mut Context<Editor>) + 
     f: F,
 ) -> impl Fn(&A, &mut Window, &mut App) + 'static {
     cx.listener(move |e, a: &A, w, cx| {
-        if e.cd.dialog.is_none() && !e.tables_focused(w, cx) {
+        if e.cd.dialog.is_none() {
             f(e, a, w, cx)
         } else {
             cx.propagate()
@@ -4041,18 +3746,28 @@ fn guard<A: Action, F: Fn(&mut Editor, &A, &mut Window, &mut Context<Editor>) + 
 
 impl Editor { pub(crate) fn refresh_theme(&mut self) { self.items_key = None; self.menu = None; } }
 
-/// A blank `.sqlite` in the library's assets for a new 数据库 block; its path relative to the library
-/// (None in the web build, unless an agent's panel, whose server makes it).
-fn new_table_file() -> Option<String> {
-    if !crate::table::sqlite::available() { return None }
-    let name = format!("{}.sqlite", uuid::Uuid::new_v4());
-    let path = crate::store::Store::assets_dir().join(&name);
-    crate::table::sqlite::create(&path, &crate::table::blank_base()).ok()?;
-    fdl_core::paths::portable_in(&path, &crate::store::Store::active_dir())
-}
 
 /// The (text colour, highlight) last applied in any note.
 pub(crate) fn last_color() -> (Option<ColorName>, Option<ColorName>) {
     let (t, b) = crate::settings::last_colors();
     (t.map(ColorName), b.map(ColorName))
+}
+
+impl Editor {
+    pub fn holds_focus(&self, window: &Window, _cx: &App) -> bool { self.focus.contains_focused(window, _cx) }
+}
+
+impl Editor {
+    pub(super) fn toast(&mut self, msg: &str, cx: &mut Context<Self>) {
+        self.toast_kind(crate::editor_ui::ToastKind::Error, msg, cx);
+    }
+
+    pub(super) fn toast_kind(&mut self, kind: crate::editor_ui::ToastKind, msg: &str, cx: &mut Context<Self>) {
+        self.toast_with(crate::design::Toast::new(kind, msg.to_string()), cx);
+    }
+
+    /// A toast with a description or an action, in front of the window's stack.
+    pub(super) fn toast_with(&mut self, t: crate::design::Toast, cx: &mut Context<Self>) {
+        crate::design::toast::show(self.window, t, cx);
+    }
 }

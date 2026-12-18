@@ -1,4 +1,4 @@
-//! 设置: preferences (`.quiet/preferences.json` in the library) and the
+//! 设置: preferences (`.inkfold/preferences.json` in the library) and the
 //! settings view — a category list in the sidebar, one page per category,
 //! each page a column of grouped rows. Only what a
 //! user really needs to change lives here.
@@ -115,9 +115,7 @@ pub fn browser_at(i: usize) -> String {
 /// mostly `.md` files), else the last type created from the 新建 menu.
 pub fn quick_new_markdown_in(markdown_folder: bool) -> bool { quick_new_markdown(&prefs(), markdown_folder) }
 
-fn quick_new_markdown(p: &Preferences, markdown_folder: bool) -> bool {
-    match p.new_default.as_str() { "markdown" => true, "doc" => false, _ => markdown_folder || p.last_new == "markdown" }
-}
+fn quick_new_markdown(p: &Preferences, markdown_folder: bool) -> bool { let _ = (p, markdown_folder); true }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -131,39 +129,17 @@ pub struct Preferences {
     /// `Lang::code`; empty in files from before it, where `english` decides.
     #[serde(default)]
     pub language: String,
-    /// Fetch `http(s)` images referenced by documents.
-    pub remote_images: bool,
     /// Older builds' 快速新建笔记 switch. Read once: off clears that shortcut's key instead
     /// (`shortcuts::init`), and it is written back on; a cleared key is off now.
     pub quick_hotkey: bool,
-    /// Look for a new version now and then (update.rs).
-    pub auto_update: bool,
-    /// 匿名使用统计: the `quiet` command line tool's daily counts of which
-    /// commands ran (crates/cli/src/usage.rs reads it). None until the switch
-    /// is touched: it then follows 自动检查更新, as before there was a switch.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub usage_stats: Option<bool>,
-    /// 发送崩溃报告 (crash.rs): on by default, missing from older files means on (the struct's
-    /// `serde(default)`; a field-level one would read false). Off sends nothing; the records stay.
-    pub crash_reports: bool,
     /// Light or dark look: "light", "dark", or empty to follow the system.
     pub appearance: String,
-    /// The last version that opened this library (changelog.rs).
-    pub seen_version: String,
-    /// The last version whose ready package a toast offered (update.rs): once per version.
-    pub update_offered: String,
     /// 关闭窗口后在系统托盘中继续运行 (Windows, Linux; tray.rs).
     pub close_to_tray: bool,
-    /// The notice that Quiet went on running in the tray was shown (once).
+    /// The notice that Inkfold went on running in the tray was shown (once).
     pub tray_hinted: bool,
     /// 动画: "high" animates folding, the selection and hover; empty keeps them instant.
     pub motion: String,
-    /// 快捷新建 (⌘N) 的默认类型: "doc", "markdown", or empty to repeat the last one.
-    pub new_default: String,
-    /// The type last created from the 新建 menu: "doc" or "markdown" (empty before any).
-    pub last_new: String,
-    /// 网页搜索 engine: "baidu", "bing", "duckduckgo"; empty is Google.
-    pub search_engine: String,
     /// 启动时打开: true shows the default folder's page; false returns to the
     /// document read last (#234). Named `start_home` in older files.
     #[serde(alias = "start_home")]
@@ -183,17 +159,6 @@ pub struct Preferences {
     /// 外观 › 文档大纲 右侧 (#518): the outline in the right margin instead of the left.
     #[serde(default)]
     pub outline_right: bool,
-    /// 你的资料 › 昵称 (`profile`): the name comments and the version history from this computer
-    /// carry; empty: the cloud account's, else the system account's. Read from the old 评论署名 too.
-    #[serde(default, alias = "comment_author")]
-    pub profile_name: String,
-    /// 你的资料 › 头像: the picture's file in the settings folder (`profile::save_avatar`); empty: none.
-    #[serde(default)]
-    pub profile_avatar: String,
-    /// 编辑 › 评论栏: "demand" (需要时打开: a page opens with the pane folded, no marks in the
-    /// margin) or empty (始终显示).
-    #[serde(default)]
-    pub comment_pane: String,
     /// The sidebar hidden by hand (⌘\\ or its button): new main windows open with it hidden (#510).
     #[serde(default)]
     pub sidebar_closed: bool,
@@ -258,10 +223,6 @@ pub struct Preferences {
     /// 快速笔记 › 名称格式: the title a new quick note gets (`time::expand_date`); empty: untitled.
     #[serde(default)]
     pub quick_note_name: String,
-    /// 网络与隐私 › 网络代理: the proxy sync, its sign-in and downloads go through (`127.0.0.1:7890`,
-    /// `socks5://…`); empty follows the system's (`remote::proxy`).
-    #[serde(default)]
-    pub sync_proxy: String,
     /// 快速笔记 › 关闭时删除空白笔记: a quick note closed as it was made goes to the 回收站.
     #[serde(default)]
     pub quick_note_drop_empty: bool,
@@ -276,7 +237,7 @@ pub struct Preferences {
     /// (`external_link`). This computer's, never the library's, which a shared folder could carry.
     #[serde(default)]
     pub link_schemes: Vec<String>,
-    /// Vim 编辑模式 (src/editor/vim.rs, from #286): the editor takes Vim's keys. Off by default.
+    /// Vim 编辑模式 (src/editor/vim.rs, from #286): the editor takes Vim's keys. On by default.
     pub vim: bool,
     /// Vim 编辑模式 › 自动切换输入法: outside Insert the system input method steps aside
     /// (macOS, Windows). On by default (the struct's `serde(default)`).
@@ -301,15 +262,8 @@ pub struct Preferences {
     /// turned on (2026-12-13). Off, a page's front matter is kept and read as before (search,
     /// 数据表, `quiet props`); only the panel is gone.
     pub doc_props: bool,
-    /// 编辑 › 插入图片的默认宽度: "" a new picture keeps its own size (no wider than the page),
-    /// "25", "half" (50), "75" or "fit" (100): that share of the page's width.
-    pub image_width: String,
-    /// 编辑 › 插入图片的对齐方式 (#606): "" a new picture is centred, "left" it sits at the left.
-    pub image_align: String,
     /// 编辑 › 平滑光标 (#672): the caret slides to its new place (editor/caret_glide.rs).
     pub smooth_caret: bool,
-    /// 编辑 › 页码 (#689): printed pages and exported PDFs carry their number at the bottom.
-    pub page_numbers: bool,
     /// 编辑 › 代码块自动换行 (@zhijunio on X): a new or pasted code block wraps its long lines, and a
     /// Markdown file's (the file can't say) open so; one a document keeps says for itself.
     pub code_wrap: bool,
@@ -325,7 +279,7 @@ pub struct Preferences {
     /// `=` typed after a sum brings its answer (#570).
     pub calc: bool,
     /// 编辑 › 粘贴其他应用的内容: off keeps its formatting (the default), on pastes only its text,
-    /// as ⌘⇧V does; copies from Quiet and pictures paste as they are either way.
+    /// as ⌘⇧V does; copies from Inkfold and pictures paste as they are either way.
     pub paste_plain: bool,
     /// Colours of one's own (`#rrggbb`, #606) picked for text, highlights and block fills,
     /// the latest first: the colour panels' 最近使用 row.
@@ -335,11 +289,6 @@ pub struct Preferences {
     pub last_colors: Option<(Option<String>, Option<String>)>,
     /// 我的配色: text colour and highlight pairs kept to put on together (⌃⌥1…8), in order.
     pub color_presets: Vec<ColorPreset>,
-    /// 画板: the color pickers' top picks pinned by dragging (upstream's per-browser
-    /// `appState.colorTopPicks`), by slot (`elementStroke`, `elementBackground`, `stickyNoteBackground`).
-    pub board_top_picks: std::collections::BTreeMap<String, Vec<String>>,
-    /// 画板 › 偏好设置 and the other switches upstream keeps per browser (`src/board/prefs.rs`).
-    pub board: crate::board::prefs::BoardPrefs,
 }
 
 /// The most colours of one's own the panels remember.
@@ -427,7 +376,7 @@ fn system_lang() -> Lang {
 impl Default for Preferences {
     fn default() -> Self {
         let lang = system_lang();
-        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), remote_images: true, quick_hotkey: true, auto_update: true, usage_stats: None, crash_reports: true, appearance: String::new(), seen_version: String::new(), update_offered: String::new(), close_to_tray: true, tray_hinted: false, motion: String::new(), new_default: String::new(), last_new: String::new(), search_engine: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, profile_name: String::new(), profile_avatar: String::new(), comment_pane: String::new(), sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, sync_proxy: String::new(), typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: false, vim_ime: true, spell_check: false, grammar_check: false, spell_lang: String::new(), doc_info: false, doc_props: false, smooth_caret: false, page_numbers: false, image_width: String::new(), image_align: String::new(), code_wrap: false, code_indent: String::new(), md_shortcuts: true, auto_pair: false, smart_punct: false, calc: false, paste_plain: false, custom_colors: vec![], last_colors: None, color_presets: vec![], board_top_picks: Default::default(), board: Default::default() }
+        Preferences { theme: String::new(), feishu: true, english: lang != Lang::Zh, language: lang.code().into(), quick_hotkey: true, appearance: String::new(), close_to_tray: false, tray_hinted: false, motion: String::new(), start_folder: false, browser: String::new(), opaque_window: false, emoji_style: String::new(), hide_outline: false, outline_right: false, sidebar_closed: false, ui_font: String::new(), ui_family: String::new(), doc_family: String::new(), code_family: String::new(), doc_size: String::new(), line_height: String::new(), para_gap: String::new(), title_size: String::new(), page_width: String::new(), migrate_later: 0, find_regex: false, backspace_to_title: true, cjk_spacing: false, font_favorites: vec![], recent_doc_fonts: vec![], recent_ui_fonts: vec![], recent_code_fonts: vec![], quick_note_folder: String::new(), quick_note_path: String::new(), quick_note_name: String::new(), quick_note_drop_empty: false, typewriter: false, paragraph_focus: false, insert_menu: String::new(), link_schemes: vec![], vim: true, vim_ime: true, spell_check: false, grammar_check: false, spell_lang: String::new(), doc_info: false, doc_props: false, smooth_caret: false, code_wrap: false, code_indent: String::new(), md_shortcuts: true, auto_pair: false, smart_punct: false, calc: false, paste_plain: false, custom_colors: vec![], last_colors: None, color_presets: vec![],  }
     }
 }
 
@@ -774,7 +723,7 @@ pub(crate) fn watch_themes(cx: &mut Context<Workspace>) {
 // ---- the view
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Page { #[default] General, Appearance, Editing, Shortcuts, Sync, Privacy, Agents, Changelog, About }
+pub enum Page { #[default] General, Appearance, Editing, Shortcuts, About }
 
 impl Page {
     fn title(self) -> &'static str {
@@ -783,10 +732,6 @@ impl Page {
             Page::Appearance => tr("外观", "Appearance"),
             Page::Editing => tr("编辑", "Editing"),
             Page::Shortcuts => tr("快捷键", "Shortcuts"),
-            Page::Sync => tr("同步", "Sync"),
-            Page::Privacy => tr("网络与隐私", "Network & Privacy"),
-            Page::Agents => tr("Agent", "Agent"),
-            Page::Changelog => tr("更新日志", "Changelog"),
             Page::About => tr("关于", "About"),
         }
     }
@@ -796,10 +741,6 @@ impl Page {
             Page::Appearance => "palette",
             Page::Editing => "pen-line",
             Page::Shortcuts => "keyboard",
-            Page::Sync => "cloud",
-            Page::Privacy => "lock",
-            Page::Agents => "code",
-            Page::Changelog => "list",
             Page::About => "info",
         }
     }
@@ -808,7 +749,7 @@ impl Page {
 /// The sidebar list, one evenly spaced run (ten rows need no unlabelled
 /// groups); `None` is 回收站 (its own view, shown with this sidebar). 更新日志
 /// sits by 关于, which says where updates stand.
-const NAV: [Option<Page>; 10] = [Some(Page::General), Some(Page::Appearance), Some(Page::Editing), Some(Page::Agents), Some(Page::Shortcuts), Some(Page::Sync), Some(Page::Privacy), None, Some(Page::Changelog), Some(Page::About)];
+const NAV: [Option<Page>; 6] = [Some(Page::General), Some(Page::Appearance), Some(Page::Editing), Some(Page::Shortcuts), None, Some(Page::About)];
 
 // ---- controls (switch on the accent, 30pt buttons, grouped rows)
 
@@ -1225,7 +1166,7 @@ fn sample_page(t: &themes::Theme, s: f32) -> Div {
     let chip = |s: &'static str| div().px(sc(st.num("code.pad")).max(px(2.))).rounded(sc(st.num("code.radius"))).bg(st.color("code.bg").unwrap_or_else(|| st.token("code_chip")))
         .border_1().border_color(st.color("code.border").unwrap_or_else(|| st.token("code_chip_border"))).font_family(mono.clone()).text_color(st.color("code.color").unwrap_or(text)).child(s);
     let para = p(div().flex().flex_wrap().items_center())
-        .child(tr("Quiet 是一款", "Quiet is a "))
+        .child(tr("Inkfold 是一款", "Inkfold is a "))
         .child(div().font_weight(FontWeight(st.num("strong.weight"))).text_color(st.color("strong.color").unwrap_or(text)).child(tr("安静的本地笔记应用", "quiet, local notes app")))
         .child(tr("，", ", "))
         .child(tr("文档就是电脑上的文件。", "your notes are files. "))
@@ -1248,8 +1189,8 @@ fn sample_page(t: &themes::Theme, s: f32) -> Div {
     let long = prose(tr("好的阅读字体让长文不累眼：字距匀称，标点端正，笔画在小字号下依然清楚。正文用文档字体排版，标题跟着一起变；代码块仍然用主题的等宽字体，不受影响。写得久了你会发现，安静的页面最适合思考，也最适合把一件事慢慢想清楚。",
         "A good reading face keeps long text easy on the eyes: even spacing, upright punctuation, strokes that stay clear at small sizes. Body text uses the document font and headings follow; code blocks keep the theme's monospace face. Write for a while and you'll find a quiet page is the best place to think a thing through."),
         tr("文档字体", "document font"), tr("代码块仍然用主题的等宽字体", "code blocks keep the theme's monospace face"));
-    let mixed = prose(tr("笔记存成 Markdown（.md）和 DocxXML 文件，同步交给 iCloud、Git 或 Syncthing。中文与 English 混排时，引号写作“这样”，书名写作《瓦尔登湖》（Walden, 1854），数字 0123456789 也排得整齐。",
-        "Notes are stored as Markdown (.md) and DocxXML files; syncing is left to iCloud, Git or Syncthing. Mixed text keeps its own punctuation — “quotes”, (parentheses), Walden (1854) — and the figures 0123456789 line up."),
+    let mixed = prose(tr("笔记以 Markdown（.md）文件保存在本机。中文与 English 混排时，引号写作“这样”，书名写作《瓦尔登湖》（Walden, 1854），数字 0123456789 也排得整齐。",
+        "Notes are stored locally as Markdown (.md) files. Mixed text keeps its own punctuation — “quotes”, (parentheses), Walden (1854) — and the figures 0123456789 line up."),
         "", tr("Walden, 1854", "Walden"));
     let indent = sc(st.num("list.indent")).max(px(10.));
     let marker = |m: Div| div().flex_none().w(indent).flex().justify_center().child(m);
@@ -1266,7 +1207,7 @@ fn sample_page(t: &themes::Theme, s: f32) -> Div {
         .child(p(div()).child(label).when(done, |d| d.text_color(st.color("done.color").unwrap_or_else(|| st.token("todo_done"))).when(st.flag("done.strike"), |d| d.line_through())));
     let quote = div().flex().gap(sc((st.num("quote.indent") - st.num("quote.bar")).max(4.)))
         .child(div().flex_none().w(sc(st.num("quote.bar")).max(px(1.))).rounded(px(1.)).bg(st.color("quote.bar-color").unwrap_or_else(|| st.token("quote_bar"))))
-        .child(p(div()).text_color(st.color("quote.color").unwrap_or(text)).when(st.flag("quote.italic"), |d| d.italic()).child(tr("每一篇指南都是用 Quiet 写成的，放心修改。", "Every guide is written in Quiet. Edit them freely.")));
+        .child(p(div()).text_color(st.color("quote.color").unwrap_or(text)).when(st.flag("quote.italic"), |d| d.italic()).child(tr("每一篇指南都是用 Inkfold 写成的，放心修改。", "Every guide is written in Inkfold. Edit them freely.")));
     let callout = div().px(sc(st.num("callout.pad-x"))).py(sc(st.num("callout.pad-y"))).rounded(sc(st.num("callout.radius")))
         .bg(st.named("callout", "light-yellow").unwrap_or_else(|| st.token("code_chip")))
         .when(st.num("callout.border") > 0., |d| d.border(sc(st.num("callout.border")).max(px(1.))).border_color(st.named("border", "yellow").unwrap_or_else(|| st.token("code_chip_border"))))
@@ -1299,7 +1240,7 @@ fn sample_page(t: &themes::Theme, s: f32) -> Div {
         .border_1().border_color(st.color("pre.border").unwrap_or_else(|| st.token("code_border")))
         .font_family(mono.clone()).text_size(sc(dl(st.num("pre.size")))).line_height(sc(dl(st.num("pre.line")))).text_color(st.color("pre.color").unwrap_or_else(|| st.token("code_text")))
         .child(code_line("1", vec![tok("# ", syn("comment")), tok(tr("备份文档库", "back up your documents"), syn("comment"))]))
-        .child(code_line("2", vec![tok("cd ", syn("function")), tok("~/Documents ", text), tok("&& ", syn("keyword")), tok("tar ", syn("function")), tok("-czf ", syn("attr")), tok("\"Quiet.tar.gz\" ", syn("string")), tok("\"Quiet Notes\"", syn("string"))]))
+        .child(code_line("2", vec![tok("cd ", syn("function")), tok("~/Documents ", text), tok("&& ", syn("keyword")), tok("tar ", syn("function")), tok("-czf ", syn("attr")), tok("\"Inkfold.tar.gz\" ", syn("string")), tok("\"Inkfold\"", syn("string"))]))
         .child(code_line("3", vec![tok("echo ", syn("function")), tok("\"done\"", syn("string"))]));
     // One column, like a page: a centred text column (the theme's width, scaled,
     // up to 880 so a wide frame isn't mostly margin) whose bottom fades into
@@ -1463,7 +1404,7 @@ impl Workspace {
 
     pub(crate) fn render_pref_menu(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let m = self.pref_menu.as_ref()?;
-        if self.view != View::Settings || !matches!(self.settings_page, Page::General | Page::Editing | Page::Sync) { return None }
+        if self.view != View::Settings || !matches!(self.settings_page, Page::General | Page::Editing) { return None }
         let rows = m.labels.iter().enumerate().map(|(i, label)| {
             let g = SharedString::from(format!("{}-opt-{i}", m.id));
             let item = MenuItem::new(g).label(self::label(label)).selected(i == m.focused);
@@ -1750,8 +1691,7 @@ impl Workspace {
             return self.show_toast_kind(ui::ToastKind::Error, &format!("{}: {err}", tr("删除失败", "Deleting failed")), cx);
         }
         if prefs().doc_family.eq_ignore_ascii_case(&e.family) { self.set_pref(|p| p.doc_family.clear(), cx); }
-        let t = if id == fd::XIAOLAI { crate::design::Toast::new(ui::ToastKind::Success, tr("已删除", "Deleted")).description(tr("画板需要中文手写字体时会重新下载", "Boards download the handwriting font again when they need it")) }
-            else { crate::design::Toast::new(ui::ToastKind::Success, crate::localized_format!("已删除 {}", "Deleted {}", e.name())) };
+        let t = crate::design::Toast::new(ui::ToastKind::Success, tr("已删除", "Deleted"));
         self.show_toast_with(t, cx);
     }
 
@@ -1861,7 +1801,6 @@ impl Workspace {
             return;
         }
         // 匿名使用统计 off: forget the app's id and waiting days.
-        if old.usage_stats.unwrap_or(old.auto_update) && !p.usage_stats.unwrap_or(p.auto_update) { crate::usage::forget(); }
         if p.appearance != old.appearance { apply_appearance(&p.appearance); }
         if p.close_to_tray != old.close_to_tray { crate::tray::sync(); }
         if p.doc_family != old.doc_family { crate::fonts::probe(&p.doc_family, cx); }
@@ -1919,7 +1858,6 @@ impl Workspace {
         self.settings_page = page;
         self.settings_index = false;
         // 同步 opens on its home, not on the page it was left on
-        if page == Page::Sync { crate::cloud::Cloud::set_view(cx, |v| v.sub = None); crate::cloud::Cloud::check_joins(cx); }
         self.theme_menu = None;
         self.lang_menu = None;
         self.pref_menu = None;
@@ -1954,7 +1892,7 @@ impl Workspace {
             .child(div().px(px(sb::SB_X)).flex().flex_col().gap(px(sb::ROW_GAP))
                 .child(div().h(px(sb::ROW_H)).flex().items_center().pl(px(4.))
                     .child(div().px(px(4.)).text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 7.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::sidebar_section()).child(tr("设置", "Settings"))))
-                .child(crate::design::focus::Roving::new("settings-nav", div().flex().flex_col().gap(px(sb::ROW_GAP)).children(NAV.iter().filter(|p| !(cfg!(mobile) && **p == Some(Page::Agents))).map(|p| nav_row(*p, cx)).collect::<Vec<_>>())).picks()))
+                .child(crate::design::focus::Roving::new("settings-nav", div().flex().flex_col().gap(px(sb::ROW_GAP)).children(NAV.iter().map(|p| nav_row(*p, cx)).collect::<Vec<_>>())).picks()))
             .into_any_element()
     }
 
@@ -1982,12 +1920,6 @@ impl Workspace {
     /// Back to where 设置 was opened from: the document, a folder's page or
     /// the default page (that one too when what it was is gone).
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
-        // One of 同步's own pages (Esc, a phone's 返回): back to its home first.
-        if self.view == View::Settings && self.settings_page == Page::Sync && crate::cloud::Cloud::view(cx).sub.is_some() {
-            crate::cloud::Cloud::set_view(cx, |v| v.sub = None);
-            self.pref_menu = None;
-            return cx.notify();
-        }
         // 回收站 opened from a phone's 设置 list: back to that list.
         if self.view == View::Trash && self.trash_from_settings { self.trash_from_settings = false; self.settings_index = true; return self.show_view(View::Settings, cx) }
         // A phone's page: back to 设置's list first.
@@ -2004,8 +1936,6 @@ impl Workspace {
             View::Folder if self.folder_current.is_some() => View::Folder,
             _ => View::Default,
         };
-        // back to an open 画板: the keys are its again (its tool letters waited for a click on it)
-        if back == View::Doc && let Some(b) = self.editor.as_ref().and_then(|e| e.read(cx).board_view()) { b.update(cx, |b, cx| { b.refocus = true; cx.notify() }); }
         self.show_view(back, cx);
     }
 
@@ -2031,12 +1961,8 @@ impl Workspace {
                     std::iter::once(r).chain(sep)
                 }))
         };
-        let mut main = vec![item(Some(Page::General), cx), item(Some(Page::Appearance), cx), item(Some(Page::Editing), cx)];
-        // iOS: the account (space, sign out) has its page here too, besides the sidebar's account row.
-        // A phone's browser: 同步 is where it signs in (src/sidebar.rs), and 网络与隐私 is the web's too.
-        if crate::cloud::sync_first() || crate::cloud::web_client() { main.push(item(Some(Page::Sync), cx)); }
-        if crate::cloud::web_client() { main.push(item(Some(Page::Privacy), cx)); }
-        let more = vec![item(None, cx), item(Some(Page::Changelog), cx), item(Some(Page::About), cx)];
+        let main = vec![item(Some(Page::General), cx), item(Some(Page::Appearance), cx), item(Some(Page::Editing), cx)];
+        let more = vec![item(None, cx), item(Some(Page::About), cx)];
         div().flex_1().min_w_0().h_full().flex().flex_col().bg(Theme::bg_body()).text_color(Theme::text()).font_family(theme::ui_family())
             .child(div().h(px(crate::app::HEADER_H)).flex_none().flex().items_center().title_bar()
                 .when(self.tabs.corner.get(), |d| d.pl(px(theme::traffic_lights_w())).child(self.header_navigation(cx))))
@@ -2054,21 +1980,16 @@ impl Workspace {
         NARROW.set(phone);
         if phone && self.settings_index { return self.render_settings_index(cx) }
         let page = self.settings_page;
-        let sync_sub = if page == Page::Sync { crate::cloud::Cloud::view(cx).sub } else { None };
         let body = match page {
             Page::General => self.general_page(cx),
             Page::Appearance => self.appearance_page(cx),
             Page::Editing => self.editing_page(cx),
-            Page::Privacy => self.privacy_page(cx),
             Page::Shortcuts => self.shortcut_settings(cx),
-            Page::Sync => self.sync_page(cx),
-            Page::Agents => crate::agent_connect::page(cx),
-            Page::Changelog => self.changelog_page(cx),
             Page::About => self.about_page(cx),
         };
         // A phone's bar takes the page's title over as it scrolls under it, with a hairline below, as
         // its folder pages' bar does (#624: the title was cut in half under the bar instead).
-        let title = sync_sub.map_or(page.title(), |s| s.title());
+        let title = page.title();
         let shown = if phone { ((-f32::from(self.settings_scroll.offset().y) - 18.) / 10.).clamp(0., 1.) } else { 0. };
         div().flex_1().min_w_0().h_full().flex().flex_col().bg(Theme::bg_body()).text_color(Theme::text()).font_family(theme::ui_family())
             // The bar only drags the window; the page title heads the centred column.
@@ -2090,10 +2011,7 @@ impl Workspace {
                             // one of 同步's own pages: 返回 to its home, then its title (a phone's header ← does that
                             // already, `close_settings`: one arrow, not two)
                             .child(div().flex_1().min_w_0().flex().items_center().gap(px(4.))
-                                .when_some(sync_sub.filter(|_| !phone), |d, _| d.child(div().ml(px(-6.)).child(crate::design::Button::ghost("sync-back").icon("arrow-left").tip(tr("返回", "Back"), Some("Esc"))
-                                    .relative().child(self.folder_page.track("sync-back"))
-                                    .on_click(cx.listener(|w, _, window, cx| w.cloud_act(crate::cloud::ui::Act::Go(None), window, cx))))))
-                                .child(div().flex_1().min_w_0().px(px(if sync_sub.is_some() && !phone { 0. } else { 4. })).text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(title)))
+                                .child(div().flex_1().min_w_0().px(px(if false && !phone { 0. } else { 4. })).text_size(px(22.)).line_height(px(28.)).font_weight(FontWeight::SEMIBOLD).child(title)))
                             .when(page == Page::Shortcuts, |d| d.child(self.shortcut_actions(cx))))
                         .child(body))))
             .into_any_element()
@@ -2120,7 +2038,6 @@ impl Workspace {
         let g = crate::design::geo();
         div().w_full().flex().flex_col().gap(px(g.section_gap))
             // who you are here, signed in or not: comments and the version history go by it
-            .child(group("group-profile", Some(tr("你的资料", "Profile")), self.profile_rows(cx)))
             // On the web a visit always opens on its folder's page and has no files opened alone.
             .child(group("group-general", Some(tr("基本", "Basics")), [
                 Some(row(tr("界面语言", "Interface language"), None, {
@@ -2135,9 +2052,9 @@ impl Workspace {
                     segmented("pref-start", &[tr("上次文档", "Last document"), tr("文档文件夹", "Documents folder")], p.start_folder as usize,
                         |w, i, cx| w.set_pref(|p| p.start_folder = i == 1, cx), cx)).into_any_element()),
                 // macOS keeps running after the last window closes anyway
-                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("同步、检查更新照常进行；从托盘菜单或按 Ctrl+Q 退出。", "Sync and update checks go on; quit from the tray menu or with Ctrl+Q.")),
+                crate::tray::SUPPORTED.then(|| row(tr("关闭窗口后在系统托盘中继续运行", "Keep running in the system tray when windows close"), desc(tr("从托盘菜单或按 Ctrl+Q 退出。", "Quit from the tray menu or with Ctrl+Q.")),
                     switch("pref-tray", p.close_to_tray).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.close_to_tray = !p.close_to_tray, cx)))).into_any_element()),
-                (!cfg!(target_family = "wasm") && crate::autostart::supported()).then(|| row(tr("登录时启动 Quiet", "Open Quiet at login"),
+                (!cfg!(target_family = "wasm") && crate::autostart::supported()).then(|| row(tr("登录时启动 Inkfold", "Open Inkfold at login"),
                     desc(if cfg!(target_os = "macos") { tr("登录后在后台运行，不打开窗口。", "It runs in the background after you log in, with no window open.") }
                         else { tr("登录后在系统托盘中运行，不打开窗口。", "It runs in the system tray after you log in, with no window open.") }),
                     switch("pref-autostart", crate::autostart::enabled()).on_click(cx.listener(|w, _, _, cx| {
@@ -2147,45 +2064,16 @@ impl Workspace {
                         cx.notify();
                     }))).into_any_element()),
             ].into_iter().flatten().collect()))
-            .child(group("group-links", Some(tr("链接与搜索", "Links and search")), links.into_iter().chain([
-                // 网页搜索 opens the selection in the browser; which site is the
-                // user's habit, so it is a preference rather than a constant.
-                row(tr("网页搜索", "Web search"), desc(tr("选中文字后「网页搜索」用哪个网站。", "Which site “Web search” opens the selected text in.")), {
-                    let sel = match p.search_engine.as_str() { "baidu" => 1, "bing" => 2, "duckduckgo" => 3, _ => 0 };
-                    self.select("search-engine", vec!["Google", tr("百度", "Baidu"), "Bing", "DuckDuckGo"], sel,
-                        |w, i, cx| w.set_pref(|p| p.search_engine = ["", "baidu", "bing", "duckduckgo"][i].into(), cx), cx)
-                }).into_any_element(),
-            ]).collect()))
+            .child(group("group-links", Some(tr("链接", "Links")), links))
             .into_any_element()
     }
 
-    /// 网络与隐私: everything that may go over the network on its own (split off 通用, 2026-12-04).
-    fn privacy_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let p = prefs();
-        div().w_full().flex().flex_col().gap(px(crate::design::geo().section_gap))
-            .child(group("group-privacy", None, [
-                Some(row(tr("自动下载网络图片", "Download web images"), desc(tr("关闭后不联网，网络图片显示为占位，点击单独加载。", "When off the app stays offline; web images show a placeholder you can click to load.")),
-                    switch("pref-remote", p.remote_images).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.remote_images = !p.remote_images, cx)))).into_any_element()),
-                // the web is always the latest build
-                (!cfg!(target_family = "wasm")).then(|| row(tr("自动检查更新", "Check for updates automatically"), desc(tr("只读取一份版本信息，不发送任何数据；新版本由你决定何时下载安装。", "Reads a version file and sends nothing about you; you decide when to download and install.")),
-                    switch("pref-update", p.auto_update).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.auto_update = !p.auto_update, cx)))).into_any_element()),
-                Some(row(tr("匿名使用统计", "Anonymous usage statistics"), desc(tr("Quiet 和命令行工具 quiet 每天发送一次匿名的使用次数，例如应用打开了几次、各命令运行了几次。只有计数，不含任何个人信息、文档内容或文件名。", "Quiet and the quiet command line tool send anonymous usage counts once a day, such as how often the app was opened and each command ran. Only counts: no personal information, documents or file names.")),
-                    switch("pref-usage-stats", p.usage_stats.unwrap_or(p.auto_update)).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.usage_stats = Some(!p.usage_stats.unwrap_or(p.auto_update)), cx)))).into_any_element()),
-                // the web reports nothing (crash.rs)
-                (!cfg!(target_family = "wasm")).then(|| row(tr("发送崩溃报告", "Send crash reports"), desc(tr("Quiet 出错退出后，下次打开时发送一份报告，只包含出错位置和版本，不含文档内容。", "After Quiet quits on an error, it sends a report the next time it opens: only where it went wrong and the version, never your documents.")),
-                    switch("pref-crash-reports", p.crash_reports).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.crash_reports = !p.crash_reports, cx)))).into_any_element()),
-            ].into_iter().flatten().collect()))
-            // 网络代理: every request Quiet makes on its own goes through it (moved here from 同步, 2026-12-08)
-            .when(!cfg!(target_family = "wasm") && !cfg!(target_os = "ios"), |d| d.child(self.proxy_group(cx)))
-            .into_any_element()
-    }
 
     /// 编辑: how typing behaves, what ⌘N makes, quick notes and the snapshots kept (split off 通用,
     /// 2026-12-04).
     fn editing_page(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = prefs();
-        let new_key = crate::shortcuts::hint("workspace::NewDoc", "⌘N");
-        let vim_key = crate::shortcuts::hint("workspace::ToggleVim", "⌘ + Shift + J");
+        let vim_key = crate::shortcuts::hint("workspace::ToggleVim", "Ctrl + Shift + J");
         let g = crate::design::geo();
         // A phone has no keys for Vim or ⌘N, and no quick-note window: its page is the typing itself.
         let ios = cfg!(mobile);
@@ -2214,20 +2102,12 @@ impl Workspace {
             })).chain((!ios).then(|| {
                 row(tr("Vim 编辑模式", "Vim mode"), Some(tr("在正文里使用 Vim 的按键：普通、插入和可视模式，按 Esc 回到普通模式。按 ⌘⇧J 随时开关。", "Use Vim keys in the document: Normal, Insert and Visual modes; Esc returns to Normal. ⌘⇧J turns it on and off.").replace("⌘⇧J", vim_key).into()),
                     switch("pref-vim", p.vim).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.vim = !p.vim, cx)))).into_any_element()
-            })).chain((p.vim && !ios && !cfg!(target_os = "linux")).then(|| {
+            })).chain((p.vim && !ios).then(|| {
                 row(tr("自动切换输入法", "Switch input method automatically"), desc(tr("离开插入模式时切到英文输入，回到插入模式时切回来。", "Switches to English input outside Insert mode and back when you insert.")),
                     switch("pref-vim-ime", p.vim_ime).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.vim_ime = !p.vim_ime, cx)))).into_any_element()
             })).collect()))
-            .when(!ios, |d| d.child(group("group-new", Some(tr("新建", "New")), vec![
-                // The key as bound (Ctrl+N off macOS, or the user's own), in every language's text.
-                row(tr("快捷新建默认类型", "Quick new (⌘N)").replace("⌘N", new_key), Some(tr("⌘N 新建时创建的类型；「记住上次」沿用你上次从新建菜单选的类型。", "What ⌘N creates; “Last used” repeats the type you last picked from the New menu.").replace("⌘N", new_key).into()), {
-                    let sel = match p.new_default.as_str() { "doc" => 1, "markdown" => 2, _ => 0 };
-                    self.select("quick-new", vec![tr("记住上次", "Last used"), tr("文档", "Document"), "Markdown"], sel,
-                        |w, i, cx| w.set_pref(|p| p.new_default = ["", "doc", "markdown"][i].into(), cx), cx)
-                }).into_any_element(),
-            ]))
             // the web has no note windows and no global shortcut
-            .when(!cfg!(target_family = "wasm"), |d| d.child(group("group-quick-notes", Some(tr("快速笔记", "Quick notes")), self.quick_notes(cx)))))
+            .when(!cfg!(target_family = "wasm"), |d| d.child(group("group-quick-notes", Some(tr("快速笔记", "Quick notes")), self.quick_notes(cx))))
             .child(group("group-code", Some(tr("代码块", "Code blocks")), vec![
                 // @zhijunio on X, 2026-12-12.
                 row(tr("代码块自动换行", "Wrap code blocks"), desc(tr("新建和粘贴的代码块把长行折到下一行显示，Markdown 文件里的代码块也是。单个代码块仍可在它的菜单里改。", "New and pasted code blocks show long lines wrapped, as do those in Markdown files. Each block can still change it from its menu.")),
@@ -2237,14 +2117,10 @@ impl Workspace {
                         |w, i, cx| w.set_pref(|p| p.code_indent = ["", "2", "tab"][i].into(), cx), cx)).into_any_element(),
             ]))
             .child(group("group-paste", Some(tr("粘贴", "Paste")), vec![
-                row(tr("粘贴其他应用的内容", "Pasting from other apps"), desc(tr("从网页和其他应用复制的内容，保留标题、列表、粗体等格式，或只粘贴文字。从 Quiet 复制的和图片照原样粘贴。", "Content copied from web pages and other apps keeps its headings, lists, bold and so on, or comes in as text only. Copies from Quiet and pictures paste as they are.")),
+                row(tr("粘贴其他应用的内容", "Pasting from other apps"), desc(tr("从网页和其他应用复制的内容，保留标题、列表、粗体等格式，或只粘贴文字。从 Inkfold 复制的和图片照原样粘贴。", "Content copied from web pages and other apps keeps its headings, lists, bold and so on, or comes in as text only. Copies from Inkfold and pictures paste as they are.")),
                     segmented("pref-paste-plain", &[tr("保留格式", "Keep formatting"), tr("只粘贴文字", "Text only")], usize::from(p.paste_plain),
                         |w, i, cx| w.set_pref(|p| p.paste_plain = i == 1, cx), cx)).into_any_element(),
             ]))
-            .when(crate::printing::SUPPORTED, |d| d.child(group("group-print", Some(tr("打印和 PDF", "Printing and PDF")), vec![
-                row(tr("页码", "Page numbers"), desc(tr("打印和导出 PDF 时，在每页底部中间写上页码。", "Printed pages and exported PDFs have their number at the bottom centre.")),
-                    switch("pref-page-numbers", p.page_numbers).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.page_numbers = !p.page_numbers, cx)))).into_any_element(),
-            ])))
             .child(group("group-focus", Some(tr("专注写作", "Focused writing")), vec![
                 row(tr("平滑光标", "Smooth caret"), desc(tr("光标移动时滑到新位置，不直接跳过去。系统开启“减弱动态效果”时不滑动。", "The caret slides to where it goes instead of jumping there. Not while the system is set to reduce motion.")),
                     switch("pref-smooth-caret", p.smooth_caret).on_click(cx.listener(|w, _, _, cx| w.set_pref(|p| p.smooth_caret = !p.smooth_caret, cx)))).into_any_element(),
@@ -2252,22 +2128,6 @@ impl Workspace {
                     switch("pref-typewriter", p.typewriter).on_click(cx.listener(|w, _, _, cx| w.set_typewriter(!typewriter(), false, cx)))).into_any_element(),
                 row(tr("段落聚焦", "Paragraph focus"), desc(tr("正在写的段落保持清晰，其余变淡。", "The paragraph you’re writing stays clear; the rest fade.")),
                     switch("pref-paragraph-focus", p.paragraph_focus).on_click(cx.listener(|w, _, _, cx| w.set_paragraph_focus(!paragraph_focus(), false, cx)))).into_any_element(),
-            ]))
-            .child(group("group-images", Some(tr("图片", "Pictures")), vec![
-                row(tr("插入图片的默认宽度", "Width of new pictures"), desc(tr("拖入、粘贴或选取的图片插入时的宽度。之后仍可拖动图片边缘调整；把图片拖到另一张图片的左右两侧，可以并排放在一行。", "How wide a dropped, pasted or picked picture comes in. You can still drag its edges later; drag a picture to the left or right of another to put them side by side.")), {
-                    // the toolbar's steps (#639, #640); "fit" and "half" are 100% and 50% as they were
-                    let sel = match p.image_width.as_str() { "25" => 1, "half" | "50" => 2, "75" => 3, "fit" | "100" => 4, _ => 0 };
-                    self.select("image-width", vec![tr("原始大小", "Original size"), tr("页宽的 25%", "25% of the page"), tr("页宽的 50%", "50% of the page"), tr("页宽的 75%", "75% of the page"), tr("页宽的 100%", "100% of the page")], sel,
-                        |w, i, cx| w.set_pref(|p| p.image_width = ["", "25", "half", "75", "fit"][i].into(), cx), cx)
-                }).into_any_element(),
-                row(tr("插入图片的对齐方式", "Alignment of new pictures"), desc(tr("拖入、粘贴或选取的图片插入时的位置。之后仍可在图片工具条上改。", "Where a dropped, pasted or picked picture sits. You can still change it from the picture's toolbar.")),
-                    segmented("pref-image-align", &[tr("居中", "Center"), tr("靠左", "Left")], usize::from(p.image_align == "left"),
-                        |w, i, cx| w.set_pref(|p| p.image_align = if i == 1 { "left".into() } else { String::new() }, cx), cx)).into_any_element(),
-            ]))
-            .child(group("group-comments", Some(tr("评论", "Comments")), vec![
-                row(tr("评论栏", "Comments pane"), desc(tr("需要时打开：文档不再自动展开评论栏，点顶栏的评论按钮打开；鼠标停在评论的文字上可以快速查看。", "When needed: documents don’t open the pane on their own; the Comments button in the top bar opens it. Rest the pointer on commented text for a quick look.")),
-                    segmented("pref-comment-pane", &[tr("始终显示", "Always"), tr("需要时打开", "When needed")], usize::from(p.comment_pane == "demand"),
-                        |w, i, cx| w.set_pref(|p| p.comment_pane = if i == 1 { "demand".into() } else { String::new() }, cx), cx)).into_any_element(),
             ]))
             .child(group("group-history", Some(tr("版本历史", "Version history")), self.history_rows(cx)))
             .child(self.spelling_group(cx))
@@ -2511,40 +2371,7 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 设置 › 同步's part that only this computer has: each top-level folder's place and 添加文件夹. Every top-level folder alike, each with
-    /// its own 回收站 and history.
-    pub(crate) fn local_folders(&self, cx: &mut Context<Self>) -> crate::cloud::ui::page::Local {
-        let short = |root: &std::path::Path| if cfg!(target_os = "windows") { root.display().to_string() } else if cfg!(target_os = "android") { crate::ui::tilde(root) } else {
-            dirs::home_dir().and_then(|h| root.strip_prefix(h).ok().map(|r| format!("~/{}", r.display()))).unwrap_or_else(|| root.display().to_string())
-        };
-        let mut drives = std::collections::HashMap::new();
-        let rows = self.store.top_folders().into_iter().map(|(key, _, path, error)| {
-            if let Some(d) = fdl_core::store::sync_drive(&path) { drives.insert(key.clone(), d); }
-            let place = match &error { Some(e) => format!("{} · {}", short(&path), diagnostic(e)), None => short(&path) };
-            (key, place)
-        }).collect();
-        // A new folder is made in the system's own open panel (its 新建文件夹 button), not here.
-        // one light row at the list's foot; what it does is its hover text
-        let g = crate::design::geo();
-        let add = div().w_full().px(px(g.item_px - 8.)).py(px(g.item_py - 6.)).flex()
-            .child(Button::ghost("open-folder").icon("plus").label(tr("添加文件夹", "Add a folder"))
-                .tip(tr("原位使用电脑上的文件夹，直接编辑里面的文件，显示在侧栏里；要新的文件夹，在选择窗口里新建。", "Uses a folder on your computer where it is, editing its files directly, and shows it in the sidebar; for a new one, make it in the picker."), None)
-                .on_click(cx.listener(|w, _, window, cx| w.open_folder_dialog(window, cx))))
-            .into_any_element();
-        #[cfg(not(any(target_family = "wasm", target_os = "ios", target_os = "android")))]
-        let under = self.mirror_rows(cx);
-        #[cfg(any(target_family = "wasm", target_os = "ios", target_os = "android"))]
-        let under = Default::default();
-        crate::cloud::ui::page::Local { rows, add, drives, under }
-    }
 
-    /// A synced folder's ⋯ › 镜像到 Git 仓库… in Settings › Sync (`Act::Mirror`).
-    pub(crate) fn open_mirror(&mut self, key: &str, cx: &mut Context<Self>) {
-        #[cfg(not(any(target_family = "wasm", target_os = "ios", target_os = "android")))]
-        self.open_mirror_form(key, cx);
-        #[cfg(any(target_family = "wasm", target_os = "ios", target_os = "android"))]
-        let _ = (key, cx);
-    }
 
     /// #237: the files in `root`'s asset folder no document (the Trash included) mentions; any, and
     /// a confirm offers to move them out.
@@ -2591,7 +2418,7 @@ impl Workspace {
         // a phone is no computer (on Chinese 本机 says either)
         let phone = cfg!(mobile);
         let mut rows = vec![row(if phone { tr("在这台设备上保存历史版本", "Keep versions on this device") } else { tr("保存本机历史版本", "Keep versions on this computer") },
-            desc(tr("每篇文档的旧版本存在文件夹的 .quiet 里。云同步的历史版本另外保存，不受影响。", "Each document's earlier versions are kept in its folder's .quiet. Cloud sync keeps its own history, which this doesn't change.")),
+            desc(tr("旧版本保存在笔记目录的 .inkfold 中。", "Previous versions are stored in .inkfold inside the notebook.")),
             switch("pref-local-history", on).on_click(cx.listener(move |w, _, window, cx| {
                 // Off asks first; on is at once.
                 if on { w.confirm = Some(crate::app::Confirm::HistoryOff); cx.notify() } else { w.set_keeps_history(true, window, cx) }
@@ -2606,8 +2433,8 @@ impl Workspace {
                     .child(button("history-plus", "+").on_click(cx.listener(|w, _, window, cx| w.change_history_limit(1, window, cx))))).into_any_element());
         }
         rows.push(row(if phone { tr("清除这台设备上的历史版本", "Clear versions on this device") } else { tr("清除本机历史版本", "Clear versions on this computer") },
-            desc(if phone { tr("删除这台设备上保存的所有版本，包括命名的版本。文档本身和云端历史不变。", "Deletes every version kept on this device, named ones too. Your documents and the cloud's history stay.") }
-                else { tr("删除已经保存的所有本机版本，包括命名的版本。文档本身和云端历史不变。", "Deletes every version kept on this computer, named ones too. Your documents and the cloud's history stay.") }),
+            desc(if phone { tr("删除这台设备上保存的所有版本，包括命名的版本。文档本身不变。", "Deletes every version kept on this device, named ones too. Your documents stay.") }
+                else { tr("删除已经保存的所有本机版本，包括命名的版本。文档本身不变。", "Deletes every version kept on this computer, named ones too. Your documents stay.") }),
             button("history-clear", tr("清除…", "Clear…")).on_click(cx.listener(|w, _, _, cx| {
                 let (n, bytes) = w.store.history_usage();
                 w.confirm = Some(crate::app::Confirm::ClearHistory(n, bytes));
@@ -2632,86 +2459,19 @@ impl Workspace {
         cx.notify();
     }
 
-    fn about_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        div().w_full().flex().flex_col().gap(px(crate::design::geo().section_gap)).child(div().w_full().pt(px(24.)).flex().flex_col().items_center().gap(px(10.))
-            .child(img(about_icon()).size(px(88.)))
-            .child(div().text_size(px(20.)).line_height(px(26.)).font_weight(FontWeight::SEMIBOLD).child("Quiet"))
-            .child(div().text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 5.)).text_color(Theme::text_caption()).child(format!("{} {}", tr("版本", "Version"), env!("CARGO_PKG_VERSION"))))
-            .child(div().text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 7.)).text_color(Theme::text_caption()).child(if cfg!(target_os = "macos") { tr("本地优先的笔记应用：无需账号，文档就是你电脑上的文件。", "Local-first notes: no account, your documents are files on your Mac.") }
-                // a phone signs in to sync: no "no account" there
-                else if cfg!(mobile) { tr("本地优先的笔记应用：文档就是你设备上的文件。", "Local-first notes: your documents are files on your device.") }
-                else { tr("本地优先的笔记应用：无需账号，文档就是你电脑上的文件。", "Local-first notes: no account, your documents are files on your computer.") })))
-            // the web is always the latest build, iOS updates through the App Store / TestFlight: nothing to update here
-            .when(!cfg!(any(target_family = "wasm", target_os = "ios")), |d| d.child(group("group-update", None, vec![update_row(cx).into_any_element()])))
-            // The guides of this version beside the ones there are (a first launch's, maybe older).
-            .child(group("group-guide", None, vec![row(tr("开始指南", "Getting started"), desc(tr("把这个版本的开始指南放进一个新文件夹，已有的指南和文档不变。", "Puts this version’s guide in a new folder; your existing guides and documents stay as they are.")),
-                button("import-guide", tr("重新导入", "Re-import")).on_click(cx.listener(|w, _, window, cx| w.import_guides(window, cx)))).into_any_element()]))
-            .child(group("group-repo", None, vec![
-                row(tr("官网", "Website"), Some(SITE.trim_start_matches("https://").into()),
-                    button("open-site", tr("打开", "Open")).on_click(|_, _, cx| { crate::editor::open_link(cx, SITE); })).into_any_element(),
-                row(tr("项目主页", "Project page"), Some(REPO.trim_start_matches("https://").into()),
-                    button("open-repo", tr("打开", "Open")).on_click(|_, _, cx| { crate::editor::open_link(cx, REPO); })).into_any_element()]))
-            .into_any_element()
-    }
+    fn about_page(&self, cx: &mut Context<Self>) -> AnyElement { let _ = cx; div().child(concat!("Inkfold ", env!("CARGO_PKG_VERSION"))).into_any_element() }
 }
 
 /// 关于 › 官网 and 项目主页: the website and the source repository, opened in the 打开链接 browser.
-const SITE: &str = "https://quiet.md";
-const REPO: &str = "https://github.com/s1dashu/quiet-md";
 
 /// The header's update button, only once a new version has downloaded and
 /// verified in the background (update.rs): a small green disc with a white
 /// arrow, the size of the header's icon buttons, and one click restarts into
 /// it. Over the sidebar, beside its buttons; with the sidebar hidden, by the
-/// button that shows it again. While the helper waits for Quiet to quit, the
+/// button that shows it again. While the helper waits for Inkfold to quit, the
 /// arrow turns into a spinner. The download itself stays out of sight.
-pub(crate) fn update_pill(cx: &mut Context<Workspace>) -> Option<AnyElement> {
-    use crate::design::{color, Spinner};
-    use crate::update::State;
-    // iOS and Android update through their stores
-    if cfg!(mobile) { return None }
-    let state = crate::update::state(cx);
-    let tip = match &state {
-        State::Ready(m, _) => crate::localized_format!("重启以升级到 {}", "Restart to update to {}", m.version),
-        State::Installing(m) => crate::localized_format!("Quiet 退出后安装 {}", "{} installs when Quiet quits", m.version),
-        _ => return None,
-    };
-    let busy = matches!(state, State::Installing(_));
-    let disc = div().size(px(20.)).flex_none().rounded_full().flex().items_center().justify_center().bg(color::success())
-        .when(busy, |d| d.opacity(0.6).child(Spinner::new(14.).color(color::success_foreground()).id("update-busy")))
-        .when(!busy, |d| d.child(crate::ui::icon("update-arrow", 12., color::success_foreground())));
-    Some(div().id("update-pill").no_drag().size(px(crate::app::HEADER_ACTIONS_H)).flex_none().flex().items_center().justify_center()
-        .when(!busy, |d| d.cursor_control().hover(|s| s.opacity(0.9)))
-        .child(disc)
-        .children(crate::devtools::anchor_probe("update-pill"))
-        .tip(&tip, None)
-        .on_click(move |_, _, cx| if let State::Ready(..) = &state { crate::update::install(cx) })
-        .into_any_element())
-}
+pub(crate) fn update_pill(cx: &mut Context<Workspace>) -> Option<AnyElement> { let _ = cx; None }
 
-/// 软件更新: where the updater stands and the one next step.
-fn update_row(cx: &mut Context<Workspace>) -> Div {
-    use crate::update::State;
-    let state = crate::update::state(cx);
-    let (title, detail): (SharedString, Option<SharedString>) = match &state {
-        State::Idle => (tr("软件更新", "Software update").into(), None),
-        State::Unsupported => (tr("软件更新", "Software update").into(), desc(tr("这个版本不能自动更新，请从网站下载新版本。", "This copy cannot update itself. Download new versions from the website."))),
-        State::Checking => (tr("正在检查更新…", "Checking for updates…").into(), None),
-        State::Current => (tr("已是最新版本", "Quiet is up to date").into(), None),
-        State::Available(m) => (crate::localized_format!("新版本 {} 可用", "Version {} is available", m.version).into(), None),
-        State::Downloading(m) => (crate::localized_format!("正在后台下载 {}（{:.0}%）", "Downloading {} in the background ({:.0}%)", m.version, crate::update::progress(m) * 100.).into(), desc(tr("下载完成后会提示你重启。", "Quiet asks you to restart once it has downloaded."))),
-        State::Ready(m, _) => (crate::localized_format!("{} 已准备好", "{} is ready to install", m.version).into(), desc(tr("重启后完成更新，打开的文档会先保存。", "Quiet restarts to finish; open documents are saved first."))),
-        State::Installing(m) => (crate::localized_format!("{} 将在退出后安装", "{} installs when Quiet quits", m.version).into(), None),
-        State::Failed(e) => (tr("更新失败", "Update failed").into(), Some(e.clone().into())),
-    };
-    let control = match &state {
-        State::Checking | State::Downloading(_) | State::Installing(_) => None,
-        State::Available(_) => Some(button("update-download", tr("下载更新", "Download")).on_click(|_, _, cx| crate::update::download(cx))),
-        State::Ready(..) => Some(button("update-install", tr("重启以更新", "Restart to Update")).on_click(|_, _, cx| crate::update::install(cx))),
-        _ => Some(button("update-check", tr("检查更新", "Check Now")).on_click(|_, _, cx| crate::update::check(true, cx))),
-    };
-    row(title, detail, div().children(control))
-}
 
 /// The app icon resampled once to 176px, its size at 88pt on a 2x screen.
 /// GPUI samples images bilinearly without mipmaps, so a large file shrunk on the
@@ -3022,7 +2782,7 @@ pub(crate) fn localize(text: &str, english: bool) -> &str {
         "重试" => "Retry",
         "不再提示" => "Do not ask again",
         "放弃修改" => "Discard changes",
-        "Quiet · 快速笔记" => "Quiet · Quick note",
+        "Inkfold · 快速笔记" => "Inkfold · Quick note",
         "没有匹配结果，换个关键词试试吧" => "No results. Try another search term.",
         "本文被以下文档所引用" => "Referenced by these documents",
         "隐藏引用列表" => "Hide references",
@@ -3479,7 +3239,7 @@ pub(crate) fn localize(text: &str, english: bool) -> &str {
         "文档不存在" => "Document not found",
         "文档文件已不在原处，可能已被移动或删除" => "The document's file is no longer where it was. It may have been moved or deleted.",
         "文档已被另一个实例修改，未覆盖磁盘内容。请另存副本或重新载入磁盘版本" => "Another instance modified this document. The file was not overwritten. Save a copy or reload the version on disk.",
-        "这个文档库由更新版本的 Quiet 创建，部分内容可能无法正确显示，请升级后再编辑" => "These documents were created by a newer version of Quiet. Update the app before editing them.",
+        "这个文档库由更新版本的 Inkfold 创建，部分内容可能无法正确显示，请升级后再编辑" => "These documents were created by a newer version of Inkfold. Update the app before editing them.",
         _ => text,
     }
 }
@@ -3703,23 +3463,22 @@ mod tests {
     #[test]
     fn font_list_is_grouped_and_searched() {
         let all: Vec<String> = ["Georgia", "Helvetica", "Menlo", "PingFang SC", "Songti SC", "Kaiti SC", "Webdings", "LXGW WenKai"].map(String::from).to_vec();
-        let dl: Vec<_> = ["lxgw-wenkai", "zhuque-fangsong"].iter().filter_map(|id| crate::font_downloads::entry(id)).collect();
+        let dl = vec![];
         let zh = arrange("", false, &all, &dl, &[], &[], Lang::Zh, false);
         assert_eq!(zh[0], Choice::Reset);
         // English labels: tests read the interface in English (`load`)
         assert_eq!(headers(&zh), ["Chinese sans", "Chinese serif", "Kai & handwriting", "Monospace", "Sans serif", "Serif"]);
-        assert_eq!(fonts(&zh), ["PingFang SC", "Songti SC", "\u{1}zhuque-fangsong", "Kaiti SC", "\u{1}lxgw-wenkai", "Menlo", "Helvetica", "Georgia"]);
+        assert_eq!(fonts(&zh), ["PingFang SC", "Songti SC", "Kaiti SC", "Menlo", "Helvetica", "LXGW WenKai", "Georgia"]);
         assert!(matches!(zh.last(), Some(Choice::Others(1, false))), "Webdings folded");
         assert!(fonts(&arrange("", true, &all, &dl, &[], &[], Lang::Zh, false)).contains(&"Webdings".to_string()));
         let en = arrange("", false, &all, &dl, &[], &[], Lang::En, false);
-        assert_eq!(&fonts(&en)[..3], ["Helvetica", "Georgia", "Menlo"]);
+        assert_eq!(&fonts(&en)[..3], ["Helvetica", "LXGW WenKai", "Georgia"]);
         let top = arrange("", false, &all, &dl, &["Georgia".into()], &["Menlo".into(), "Gone".into()], Lang::Zh, false);
         assert_eq!(&headers(&top)[..2], ["Favorites", "Recent"]);
         assert_eq!(&fonts(&top)[..2], ["Georgia", "Menlo"]);
         let hits = arrange("song", false, &all, &dl, &[], &[], Lang::Zh, false);
-        assert_eq!(fonts(&hits), ["Songti SC", "\u{1}zhuque-fangsong"], "Zhuque Fangsong matches too");
+        assert_eq!(fonts(&hits), ["Songti SC"]);
         assert!(!hits.contains(&Choice::Reset) && headers(&hits).is_empty());
-        assert_eq!(fonts(&arrange("朱雀", false, &all, &dl, &[], &[], Lang::Zh, false)), ["\u{1}zhuque-fangsong"]);
         // 代码字体 (#495): the monospace faces first, the rest in the language's order
         let code = arrange("", false, &all, &[], &[], &[], Lang::Zh, true);
         assert_eq!(headers(&code), ["Monospace", "Chinese sans", "Chinese serif", "Kai & handwriting", "Sans serif", "Serif"]);
@@ -3745,17 +3504,7 @@ mod prefs_tests {
 
     /// 快捷新建默认类型 decides what ⌘N and a folder's right-click 新建文档 make, after a restart too.
     #[test]
-    fn quick_new_type_survives_a_restart() {
-        let saved: Preferences = serde_json::from_str("{\"new_default\":\"markdown\",\"last_new\":\"doc\"}").unwrap();
-        let back: Preferences = serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
-        assert!(super::quick_new_markdown(&back, false), "a fixed Markdown default wins over the last one made");
-        let doc: Preferences = serde_json::from_str("{\"new_default\":\"doc\"}").unwrap();
-        assert!(!super::quick_new_markdown(&doc, true), "a fixed 文档 default holds even in a Markdown folder");
-        let last: Preferences = serde_json::from_str("{\"last_new\":\"markdown\"}").unwrap();
-        assert!(super::quick_new_markdown(&last, false), "no fixed type: the last one made");
-        assert!(super::quick_new_markdown(&Preferences::default(), true), "no fixed type: Markdown in a Markdown folder");
-        assert!(!super::quick_new_markdown(&Preferences::default(), false));
-    }
+    fn quick_new_type_survives_a_restart() { assert!(super::quick_new_markdown(&Preferences::default(), false)); }
 
     /// 默认页宽 (#585, #604): older preferences are 标准; a document's own width is in the
     /// index as before, and a document that never picked one has none and follows this.

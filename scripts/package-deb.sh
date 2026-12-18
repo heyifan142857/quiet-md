@@ -1,57 +1,49 @@
 #!/usr/bin/env bash
-# A .deb for Debian and Ubuntu (#651), from the dist build package-linux.sh and package-appimage.sh
-# made: the same two programs, desktop entry and icon as the tarball. It doesn't update itself
-# (update.rs updates only the AppImage); a newer .deb installs over it. Build on Ubuntu 22.04.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'Build on Linux x86_64.' >&2; exit 1; }
-if command -v magick >/dev/null 2>&1; then resize=magick; else resize=convert; fi
-bin="${CARGO_TARGET_DIR:-target}/dist"
-[ -x "$bin/quiet_md" ] && [ -x "$bin/quiet" ] || cargo build --profile dist --locked
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
-out="$PWD/dist/linux"
-mkdir -p "$out"
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-root="$stage/quiet-md"
-install -Dm755 "$bin/quiet_md" "$root/usr/bin/quiet_md"
-install -Dm755 "$bin/quiet" "$root/usr/bin/quiet"
-strip --strip-unneeded "$root/usr/bin/quiet_md" "$root/usr/bin/quiet"
-install -Dm644 packaging/linux/com.s1dashu.quietmd.desktop "$root/usr/share/applications/com.s1dashu.quietmd.desktop"
-for s in 48 64 128 256 512; do
-  mkdir -p "$root/usr/share/icons/hicolor/${s}x$s/apps"
-  "$resize" assets/branding/app-icon.png -resize "${s}x$s" "$root/usr/share/icons/hicolor/${s}x$s/apps/com.s1dashu.quietmd.png"
-done
-install -Dm644 LICENSE "$root/usr/share/doc/quiet-md/copyright"
-install -Dm644 THIRD_PARTY.md "$root/usr/share/doc/quiet-md/THIRD_PARTY.md"
-# The libraries the programs link, as packages (dpkg-shlibdeps wants a debian/control beside them),
-# and those GPUI opens itself: Vulkan, xkbcommon for X11, Wayland's client and cursor.
-mkdir -p "$stage/debian" "$root/DEBIAN"
-printf 'Source: quiet-md\n\nPackage: quiet-md\nArchitecture: amd64\n' > "$stage/debian/control"
-linked=$(cd "$stage" && dpkg-shlibdeps --ignore-missing-info -O quiet-md/usr/bin/quiet_md quiet-md/usr/bin/quiet | sed -n 's/^shlibs:Depends=//p')
-[ -n "$linked" ] || { echo 'dpkg-shlibdeps found no dependencies' >&2; exit 1; }
-size=$(du -sk "$root/usr" | cut -f1)
+[[ $(uname -sm) == "Linux x86_64" ]] || { echo 'Requires Linux x86_64' >&2; exit 1; }
+for tool in cargo dpkg-deb desktop-file-validate objdump sha256sum; do command -v "$tool" >/dev/null; done
+version=$(awk -F '"' '/^version = / {print $2; exit}' Cargo.toml)
+app=io.github.heyifan142857.Inkfold
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+root=$work/root
+doc=$root/usr/share/doc/inkfold
+out=inkfold_${version}-1_amd64.deb
+mkdir -p "$root/DEBIAN" "$doc" dist/linux
+
+# Native Debian builds use the system linker. Cross-distribution builds can
+# supply a directory of linker names pointing to the target distribution's libraries.
+args=()
+if [[ -n ${DEB_LIB_DIR:-} ]]; then args=(-L "native=$DEB_LIB_DIR"); fi
+cargo rustc --locked --profile dist --bin inkfold --target-dir target -- "${args[@]}"
+install -Dm755 target/dist/inkfold "$root/usr/bin/inkfold"
+install -Dm644 "packaging/linux/$app.desktop" "$root/usr/share/applications/$app.desktop"
+install -Dm644 "packaging/linux/$app.svg" "$root/usr/share/icons/hicolor/scalable/apps/$app.svg"
+install -m644 LICENSE "$doc/copyright"
+install -m644 THIRD_PARTY.md docs/VIM.md "$doc/"
+sed 's|(docs/VIM.md)|(VIM.md)|g' README.zh-CN.md > "$doc/README.zh-CN.md"
+desktop-file-validate "$root/usr/share/applications/$app.desktop"
+"$root/usr/bin/inkfold" --version | grep -Fx "Inkfold $version"
+glibc=$(objdump -T "$root/usr/bin/inkfold" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
 cat > "$root/DEBIAN/control" <<CONTROL
-Package: quiet-md
-Version: $version
-Architecture: amd64
-Maintainer: s1dashu <s1dashu@users.noreply.github.com>
-Installed-Size: $size
-Depends: $linked, libvulkan1, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libx11-data
-Recommends: fonts-noto-cjk
+Package: inkfold
+Version: $version-1
 Section: editors
 Priority: optional
-Homepage: https://quiet.md
-Description: Quiet: local notes
- A quiet editor for notes kept as files in folders on your computer,
- with Markdown, boards and data tables. Includes the quiet command line tool.
+Architecture: amd64
+Maintainer: Inkfold <heyifan142857@users.noreply.github.com>
+Homepage: https://github.com/heyifan142857/quiet-md
+Installed-Size: $(du -sk "$root/usr" | cut -f1)
+Depends: libc6 (>= ${glibc#GLIBC_}), libgcc-s1, libfontconfig1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libvulkan1, xdg-utils, xdg-desktop-portal
+Recommends: fonts-noto-cjk
+Suggests: ibus-rime
+Description: Offline Markdown notebook with native Vim editing
+ Inkfold edits local Markdown files and provides full-text search,
+ backlinks, outlines, version history, tables and math typesetting.
 CONTROL
-deb="$out/quiet-md_${version}_amd64.deb"
-dpkg-deb --root-owner-group --build -Zxz "$root" "$deb" >/dev/null
-# Install it as a user would and run what it put on the PATH.
-sudo apt-get install -y "$deb" >/dev/null
-QUIET_NO_TELEMETRY=1 quiet version | grep -q '^quiet '
-test -x /usr/bin/quiet_md
-sudo apt-get remove -y quiet-md >/dev/null
-(cd "$out" && sha256sum "$(basename "$deb")" > "$(basename "$deb").sha256")
-printf 'deb: %s\nDepends: %s\n' "$deb" "$linked"
+dpkg-deb --root-owner-group -Zxz -z6 --build "$root" "$work/$out"
+dpkg-deb --info "$work/$out"
+dpkg-deb --contents "$work/$out"
+cp "$work/$out" dist/linux/
+(cd dist/linux && sha256sum "$out" | tee "$out.sha256")

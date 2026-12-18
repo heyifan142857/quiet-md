@@ -391,7 +391,7 @@ fn doc_bytes(doc: &Document) -> usize {
         // A board is shared between snapshots until it changes; counted once
         // per snapshot all the same (a rough budget).
         if let BlockKind::Board(bd) = &b.kind {
-            n += bd.elements.len() * std::mem::size_of::<crate::board::types::Element>();
+            n += bd.scene_json().len();
         }
     });
     n

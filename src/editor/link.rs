@@ -772,9 +772,7 @@ impl Editor {
                     .on_mouse_down(MouseButton::Left, cx.listener(|e, _, window, cx| { cx.stop_propagation(); e.menu = None; e.link_from_selection(window, cx); }))),
                 Tool::Equation => rows.push(row("tm-equation", "sigma", text("转为公式"), false, false)
                     .on_mouse_down(MouseButton::Left, cx.listener(|e, _, window, cx| { cx.stop_propagation(); e.menu = None; e.selection_to_equation(window, cx); }))),
-                Tool::Comment => rows.push(row("tm-comment", "comment", text("评论"), false, false).tip_above(text("评论"), Some(hint("editor::AddComment", "⌘ + Option + M")))
-                    .on_mouse_down(MouseButton::Left, cx.listener(|e, _, window, cx| { cx.stop_propagation(); e.menu = None; e.start_comment(window, cx); }))),
-                Tool::Turn | Tool::Color | Tool::More | Tool::Ask | Tool::Rule => {}
+                Tool::Turn | Tool::Color | Tool::More | Tool::Rule => {}
             }
         }
         Popover::new("tb-more-menu")
@@ -787,38 +785,10 @@ impl Editor {
                 let q = e.core.selected_text();
                 cx.emit(super::view::EditorEvent::Search(q));
             })))
-            .child(menu_item("tm-web", "globe", crate::settings::text("网页搜索")).on_click(cx.listener(|e, _, _, cx| {
-                e.menu = None;
-                let q = e.core.selected_text();
-                open(cx, &web_search_url(&q));
-                cx.notify();
-            })))
     }
 }
 
-/// Percent-encode for a query value (`encodeURIComponent`).
-fn encode_query(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
 
-/// 网页搜索: the site is a preference (设置 › 通用), Google by default.
-fn web_search_url(s: &str) -> String {
-    let base = match crate::settings::prefs().search_engine.as_str() {
-        "bing" => "https://www.bing.com/search?q=",
-        "baidu" => "https://www.baidu.com/s?wd=",
-        "duckduckgo" => "https://duckduckgo.com/?q=",
-        _ => "https://www.google.com/search?q=",
-    };
-    format!("{base}{}", encode_query(s))
-}
 
 /// A menu row: glyph and label.
 fn menu_item(id: &'static str, ic: &'static str, label: &'static str) -> MenuItem {

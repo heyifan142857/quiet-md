@@ -13,7 +13,6 @@ use crate::settings::display_title;
 use crate::model::BlockKind;
 use crate::search::doc_icon;
 use crate::store::Entry;
-use crate::editor::image::picture;
 use crate::theme::Theme;
 use crate::trash::{empty_state, list_header_text, row_hover, row_line};
 use crate::design::{MenuItem, MenuSeparator, Popover};
@@ -61,7 +60,7 @@ pub(crate) const COLS: [Col; 3] = [Col::Modified, Col::Created, Col::Visited];
 /// Bounded document trees retain formatting without retaining a whole long document.
 type EquationNumbers = HashMap<crate::model::BlockId, u32>;
 /// The 数据库 blocks' grids in miniature, by the preview block's id.
-type Grids = HashMap<crate::model::BlockId, Rc<crate::table::still::Thumb>>;
+type Grids = HashMap<crate::model::BlockId, ()>;
 /// `tables`: the 数据库 files the page shows (their rows drawn in the card), saved apart from the page.
 /// `listed`: for a preview with a child-page list, the entries' generation and the card's own
 /// stamp it was built against; the same pair needs no new look at the page's siblings.
@@ -95,67 +94,9 @@ fn tables_time(srcs: &[String]) -> u64 {
     let mut h = rustc_hash::FxHasher::default();
     let root = card_root();
     for s in srcs { modified(&root.join(s)).hash(&mut h); }
-    if !srcs.is_empty() { GRIDS.with(|g| g.borrow().arrived).hash(&mut h); }
     h.finish()
 }
 
-/// The 数据库 shown on cards, their grids' top-left (`Still`) read off the main thread: reading a
-/// table of 30,000 records took 100-400 ms, in the frame that first drew its card. By file, table,
-/// view and whether it sits in a page; kept while the file's time stays, with its laid-out marks.
-type GridKey = (std::path::PathBuf, Option<String>, Option<String>, bool);
-#[derive(Default)]
-struct CardGrids {
-    /// `None`: the file could not be read (asked again once its time changes); and when a card last
-    /// asked for it: past `KEPT` grids the longest unasked goes.
-    done: HashMap<GridKey, (Option<std::time::SystemTime>, Option<Rc<crate::table::still::Thumb>>, web_time::Instant)>,
-    /// Asked for this frame, not yet being read.
-    asked: Vec<(GridKey, fdl_core::table::TableRef, Option<std::time::SystemTime>, std::path::PathBuf)>,
-    reading: std::collections::HashSet<GridKey>,
-    /// Grids come in so far, for `tables_time`.
-    arrived: u64,
-}
-thread_local! { static GRIDS: std::cell::RefCell<CardGrids> = Default::default(); }
-const KEPT: usize = 128;
-
-/// A card's grid of the 数据库 `r` (`inline`: a block in a page), or none while it is read
-/// (`fetch_card_grids`); a grid of an older file time stands in meanwhile.
-fn card_grid(r: &fdl_core::table::TableRef, inline: bool) -> Option<Rc<crate::table::still::Thumb>> {
-    let root = card_root();
-    let path = root.join(&r.src);
-    let time = modified(&path);
-    let key = (path, r.table.clone(), r.view.clone(), inline);
-    GRIDS.with(|g| {
-        let mut g = g.borrow_mut();
-        let have = g.done.get_mut(&key).map(|(t, grid, used)| { *used = web_time::Instant::now(); (*t == time, grid.clone()) });
-        if have.as_ref().is_none_or(|(fresh, _)| !fresh) && !g.reading.contains(&key) && !g.asked.iter().any(|(k, _, _, _)| *k == key) {
-            g.asked.push((key, r.clone(), time, root));
-        }
-        have.and_then(|(_, grid)| grid)
-    })
-}
-
-/// Reads the grids `card_grid` was asked for this frame on the background executor (the file, its
-/// view run, cut to what a card shows), and draws the window again as each comes in; the main
-/// thread only lays the cut copy out.
-fn fetch_card_grids(cx: &mut Context<Workspace>) {
-    let asked = GRIDS.with(|g| { let mut g = g.borrow_mut(); let asked = std::mem::take(&mut g.asked); for (k, _, _, _) in &asked { g.reading.insert(k.clone()); } asked });
-    let (rows, width) = crate::table::still::Thumb::room();
-    for (key, r, time, root) in asked {
-        let read = cx.background_executor().spawn({ let r = r.clone(); async move { let _s = crate::devtools::span("card-grid-read"); fdl_core::table::block_still(&root, &r, rows, width) } });
-        cx.spawn(async move |this, cx| {
-            let still = read.await;
-            GRIDS.with(|g| {
-                let mut g = g.borrow_mut();
-                g.reading.remove(&key);
-                let thumb = still.map(|s| crate::table::still::Thumb::new(s, &r, key.3));
-                if g.done.len() >= KEPT && !g.done.contains_key(&key) && let Some(old) = g.done.iter().min_by_key(|(_, (_, _, used))| *used).map(|(k, _)| k.clone()) { g.done.remove(&old); }
-                g.done.insert(key, (time, thumb, web_time::Instant::now()));
-                g.arrived += 1;
-            });
-            let _ = this.update(cx, |_, cx| cx.notify());
-        }).detach();
-    }
-}
 
 /// When `path` last changed, asked of the disk at most every 2 s: every card is drawn each
 /// frame (a folder card's hover, a scroll), and a frame waiting on the disk drops.
@@ -198,33 +139,7 @@ fn thumb_blocks(blocks: &[crate::model::Block], budget: &mut usize, depth: usize
                 }).collect()).collect();
                 BlockKind::Table(crate::model::Table { col_widths: t.col_widths.iter().take(nc).copied().collect(), header_rows: t.header_rows.min(nr), header_col: t.header_col, caption: t.caption.clone(), rows, nowrap: (0..nc).map(|c| t.nowrap(c)).collect() })
             }
-            BlockKind::Image { src, width, height, .. } => {
-                let mut kind = b.kind.clone();
-                // The file and missing dimensions found once per cached thumbnail, not each frame:
-                // finding the file asks the disk (`moved_asset`), which a frame must not wait on.
-                let path = crate::store::image_path_in(&card_root(), src);
-                let dimensions = path.as_deref().and_then(crate::editor::image::shown_dims);
-                let (iw, ih) = dimensions.map(|(w, h)| (w.max(1) as f32, h.max(1) as f32)).unwrap_or((690., 460.));
-                let w = width.unwrap_or_else(|| height.map(|h| h * iw / ih).unwrap_or(iw)).max(1.);
-                let h = height.unwrap_or(w * ih / iw).max(1.);
-                // No wider than the page: a 1536 px picture would otherwise reserve its full height below a narrower drawing.
-                let (w, h) = if w > 690. { (690., h * 690. / w) } else { (w, h) };
-                if let BlockKind::Image { src, width, height, .. } = &mut kind {
-                    *src = path.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(); *width = Some(w); *height = Some(h);
-                }
-                kind
-            }
             BlockKind::Raw { tag, .. } => BlockKind::Raw { tag: tag.clone(), xml: String::new() },
-            // A 画板's pictures, found in the card's top-level folder now: drawn later, they were
-            // looked for in the one in front (`active_dir`) and stayed placeholders.
-            BlockKind::Board(bd) if bd.files.values().any(|f| f.path.is_some()) => {
-                let root = card_root();
-                let mut board = (**bd).clone();
-                for f in board.files.values_mut() {
-                    if let Some(p) = f.path.as_deref().and_then(|s| crate::store::image_path_in(&root, s)) { f.path = Some(p.to_string_lossy().into_owned()); }
-                }
-                BlockKind::Board(std::sync::Arc::new(board))
-            }
             kind => kind.clone(),
         };
         let text = b.text.slice(0..end);
@@ -256,7 +171,6 @@ fn thumb_blocks(blocks: &[crate::model::Block], budget: &mut usize, depth: usize
         let mut copy = crate::model::Block::new(kind, preview);
         if let Some(n) = numbers.get(&b.id) { eqnos.insert(copy.id, *n); }
         // a 数据库 in a page: the top-left of its grid, once read (the card is built again when it comes in or its file changes)
-        if let BlockKind::DataTable(r) = &b.kind && let Some(g) = card_grid(r, true) { grids.insert(copy.id, g); }
         if let BlockKind::Ordered { seq } = &mut copy.kind { sequence = seq.unwrap_or(sequence + 1); *seq = Some(sequence); } else { sequence = 0; }
         copy.bg = b.bg.clone(); copy.align = b.align;
         copy.children = thumb_blocks(&b.children, budget, depth + 1, numbers, eqnos, grids);
@@ -327,23 +241,7 @@ fn thumb_block_in(b: &crate::model::Block, depth: usize, ink: Option<Hsla>, quot
         .when(b.kind.has_text(), |d| d.min_h(px(line_height * s * shrink)));
     if let Some(bg) = b.bg.as_ref().and_then(|c| theme::block_bg(&c.0)) { node = node.rounded(px(6. * s)).bg(bs::display_fill(bg)); }
     match &b.kind {
-        BlockKind::Image { src, width, height, caption, .. } => {
-            // `thumb_blocks` put the file found in `src` ("" when there is none).
-            let path = (!src.is_empty()).then(|| std::path::PathBuf::from(src.to_string()));
-            let ratio = width.unwrap_or(690.).max(1.) / height.unwrap_or(460.).max(1.);
-            node = match b.align { crate::model::Align::Left | crate::model::Align::Justify => node.items_start(), crate::model::Align::Center => node.items_center(), crate::model::Align::Right => node.items_end() };
-            // Reserve the proportional height at the available width before loading.
-            let media = div().relative().flex_none().w_full().max_w_full().overflow_hidden().when_some(*width, |d, w| d.w(px(w * s)))
-                .map(|mut d| { d.style().aspect_ratio = Some(ratio); d });
-            node = node.child(if let Some(path) = path {
-                // The web demo fetches pictures on first use: an empty frame until then.
-                if fdl_core::vfs::pending(&path) { media.into_any_element() } else {
-                media.child(picture(&path, thumb_long(width.unwrap_or(690.).min(690.), ratio) * s).absolute().inset_0().size_full().min_w_0().min_h_0().rounded(px(bs::RADIUS * s)).object_fit(ObjectFit::Contain)).into_any_element() }
-            } else {
-                media.rounded(px(bs::RADIUS * s)).bg(bs::code_surface()).flex().items_center().justify_center().child(icon("image-broken", 24. * s, Theme::text_disabled())).into_any_element()
-            });
-            return node.when_some(caption.as_ref().filter(|c| !c.is_empty()), |d, caption| d.child(div().w_full().max_w_full().when_some(*width, |d, w| d.w(px(w * s))).mt(px(6. * s)).text_size(px(13. * s)).line_height(px(20. * s)).text_color(Theme::text_caption()).text_center().child(caption.clone()))).into_any_element();
-        }
+        BlockKind::Image { src, .. } => return node.child(src.clone()).into_any_element(),
         BlockKind::Divider => return node.h(px(25. * s)).justify_center().child(div().h(px(s)).w_full().bg(Theme::line_divider())).into_any_element(),
         BlockKind::Grid => node = node.flex_row().gap(px(20. * s)),
         BlockKind::Column { .. } => node = node.flex_1(),
@@ -426,14 +324,6 @@ fn thumb_block_in(b: &crate::model::Block, depth: usize, ink: Option<Hsla>, quot
             for child in &b.children { node = node.child(div().py(px(9. * s)).px(px(6. * s)).flex().items_start().gap(px(6. * s)).child(icon("doc", 16. * s, Theme::icon())).child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(child.text.text.clone()))); }
             return node.into_any_element();
         }
-        // a 画板 block: its board fit into the block's box (painters cached by board version)
-        BlockKind::Board(bd) => {
-            let board = bd.clone();
-            return node.h(px(bd.height * s)).rounded(px(8. * s)).border(px(s)).border_color(Theme::line_border()).bg(crate::board::render::canvas_color(bd)).overflow_hidden()
-                .child(canvas(|_, _, _| {}, move |bounds, _, window, cx| crate::board::render::paint_card(&board, bounds, window, cx)).size_full()).into_any_element();
-        }
-        // a 数据库: its grid as it shows, cut at the tallest card
-        BlockKind::DataTable(_) => return node.children(th.grids.get(&b.id).map(|g| g.element(s, GRID_ROOM))).into_any_element(),
         BlockKind::Raw { tag, .. } => return node.p(px(8. * s)).rounded(px(8. * s)).bg(Theme::bg_overlay()).text_color(Theme::text_caption()).child(crate::localized_format!("<{tag}> 已保留的内容", "<{tag}> Preserved content")).into_any_element(),
         _ => {}
     }
@@ -598,10 +488,6 @@ pub struct FolderPage {
     /// The list row under the pointer (its element id), so the hairlines on
     /// both sides of it hide (`ui::row_line`); the trash list shares it.
     pub(crate) list_hover: Option<SharedString>,
-    /// 瀑布流 (`masonry`): its scroll, springs, pictures and viewer.
-    pub(crate) masonry: crate::masonry::Masonry,
-    /// 表格 (文件夹表): the tables open, by folder page.
-    pub(crate) tables: crate::folder_table::FolderTables,
 }
 
 struct Level { key: (u64, u64), parent: Option<String>, order: Order, entries: Rc<Vec<Entry>> }
@@ -636,8 +522,6 @@ impl Default for FolderPage {
             folders: Default::default(),
             level: Default::default(),
             list_hover: None,
-            masonry: Default::default(),
-            tables: Default::default(),
         }
     }
 }
@@ -1190,7 +1074,7 @@ impl Workspace {
             // a table file: its grid, the card's whole face (its title is the card's)
             if e.meta.kind == crate::store::DocKind::Table {
                 return doc.blocks.iter().filter_map(|b| match &b.kind {
-                    BlockKind::DataTable(r) => { let g = card_grid(r, false)?; let copy = b.clone(); grids.insert(copy.id, g); Some(copy) }
+                    BlockKind::DataTable(_) => None,
                     _ => None,
                 }).collect();
             }
@@ -1236,7 +1120,6 @@ impl Workspace {
                     let _ = w.thumb(&e);
                     w.folder_page.thumb_deferred.set(was);
                     // the 数据库 grids it asked for, read off the main thread (the grid view does this per frame)
-                    fetch_card_grids(cx);
                     if w.folder_page.thumbs.borrow().contains_key(&id) { w.folder_page.thumb_failed.borrow_mut().remove(&id); } else { w.folder_page.thumb_failed.borrow_mut().insert(id.clone(), web_time::Instant::now()); }
                     cx.notify();
                 });
@@ -1252,6 +1135,8 @@ impl Workspace {
 
     /// Folder pages as cards: the desktop's choice, or on a phone the folder's view as near as
     /// a phone shows it (`phone_list`; 批量管理 there keeps the cards it had).
+    pub(crate) fn phone_list(&self) -> bool { !self.folder_page.grid }
+
     pub(crate) fn shows_grid(&self, window: &Window) -> bool {
         if crate::theme::compact(f32::from(window.viewport_size().width)) { !self.phone_list() || self.batch.is_some() } else { self.folder_page.grid }
     }
@@ -1287,7 +1172,6 @@ impl Workspace {
     pub(crate) fn reset_folder_scroll(&self) {
         self.folder_page.folder_grid_scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.folder_page.folder_list_scroll.scroll_to_item(0, ScrollStrategy::Top);
-        self.folder_page.masonry.scroll.set_offset(point(px(0.), px(0.)));
     }
 
     /// The folder pages' view and sort order are remembered (`settings.json`).
@@ -1468,7 +1352,6 @@ impl Workspace {
                     }))
                     .into_any_element()
             }).collect();
-            fetch_card_grids(cx);
             cards
         }))
         // The last row's own 16 plus 32 more: 48 below the cards at the end,
@@ -1496,7 +1379,7 @@ impl Workspace {
     }
 
     /// `indent`: room before the title for 批量管理's checkbox; `h`: the card's height (a table file's grid is drawn to it).
-    fn thumb_page_with(&self, e: &Entry, thumb: &Thumb, pad: f32, indent: f32, h: f32) -> Div {
+    fn thumb_page_with(&self, e: &Entry, thumb: &Thumb, pad: f32, indent: f32, _h: f32) -> Div {
         if thumb.blocks.is_empty() && e.title.trim().is_empty() {
                 div()
                     .size_full()
@@ -1511,15 +1394,6 @@ impl Workspace {
                 p = p.child(div().flex_none().flex().items_start().gap(px(6.)).mb(px(8.)).pl(px(indent))
                     .when_some(e.icon.as_ref(), |d, emoji| d.child(div().flex_none().text_size(px(14.)).line_height(px(20.)).child(emoji.clone())))
                     .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::BOLD).child(e.title.clone())));
-                // A 画板: its board, drawn to fit the rest of the card.
-                if e.meta.kind == crate::store::DocKind::Board {
-                    let board = thumb.blocks.iter().find_map(|b| match &b.kind { BlockKind::Board(bd) => Some(bd.clone()), _ => None }).unwrap_or_default();
-                    return p.child(canvas(|_, _, _| {}, move |bounds, _, window, cx| crate::board::render::paint_card(&board, bounds, window, cx)).flex_1().w_full());
-                }
-                // A 数据库: its grid's top-left, the rows the card has room for.
-                if e.meta.kind == crate::store::DocKind::Table {
-                    return p.children(thumb.blocks.first().and_then(|b| thumb.grids.get(&b.id)).map(|g| g.element(bs::scale(), h - pad - 28.)));
-                }
                 for (i, block) in thumb.blocks.iter().enumerate() {
                     let (mt, _) = bs::gap(&block.kind);
                     let prev = if i == 0 { 0. } else { bs::gap(&thumb.blocks[i - 1].kind).1 };

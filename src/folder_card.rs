@@ -423,10 +423,6 @@ impl Workspace {
         let over = self.folder_page.folders.drag.as_ref().is_some_and(|d| d.started && !d.returning && d.over.as_ref() == Some(&id)) || self.file_drop_over(&id);
         let front = self.folder_page.folders.fx.get(&id).and_then(|f| f.front.clone());
         let (kids, count) = self.folder_papers(&id, front.as_ref());
-        // A folder of pictures and no pages: its papers are its first pictures, the front one shown
-        // and the two behind it blank, like prints in a stack (`masonry::folder_cover`).
-        let (photos, pictured) = self.folder_cover(&id, if kids.is_empty() { PAPERS } else { 0 }, cx);
-        let count = count + pictured;
 
         // ---- Springs.
         let fx = self.folder_page.folders.fx.entry(id.clone()).or_insert_with(FolderFx::new);
@@ -452,8 +448,7 @@ impl Workspace {
             let top = (rest.1 + rise.1 * r + part.1 * m) * h + lift;
             Paper { cx: w / 2. + dx, cy: top + ph / 2., w: pw, h: ph, rot: (rest.2 + rise.2 * r + part.2 * m).to_radians(), seed: 0 }
         };
-        let mut papers: Vec<Paper> = if photos.is_empty() { kids.iter().enumerate().map(|(i, k)| Paper { seed: seed(&k.id), ..pose_of(i, fx.papers[i].p) }).collect() }
-            else { photos.iter().enumerate().map(|(i, p)| Paper { seed: seed(&p.to_string_lossy()), ..pose_of(i, fx.papers[i].p) }).collect() };
+        let mut papers: Vec<Paper> = kids.iter().enumerate().map(|(i, k)| Paper { seed: seed(&k.id), ..pose_of(i, fx.papers[i].p) }).collect();
         if let Some((aid, s)) = &mut fx.arrival {
             let t = pose_of(0, fx.papers[0].p);
             s.target = [t.cx - t.w / 2., t.cy - t.h / 2., t.w, t.h];
@@ -473,17 +468,11 @@ impl Workspace {
         let record = self.folder_page.folders.bounds.clone();
         let rid = id.clone();
         // The front paper is never tilted, so it carries the document's real first page.
-        let front_face = if kids.first().is_some_and(|k| k.meta.folder.is_none()) || !photos.is_empty() { Face::Content } else { Face::Titled };
-        let blank = !photos.is_empty();
+        let front_face = if kids.first().is_some_and(|k| k.meta.folder.is_none()) { Face::Content } else { Face::Titled };
         let back = { let pose = pose.clone(); canvas(move |b, _, _| { record.borrow_mut().insert(rid.clone(), b); }, move |b, _, window, _| {
             back_plate(b.origin, &pose, window);
-            for (i, p) in pose.papers.iter().enumerate().rev() { p.paint(b.origin, if i == 0 || blank { front_face } else { Face::Sketch }, window); }
+            for (i, p) in pose.papers.iter().enumerate().rev() { p.paint(b.origin, if i == 0 { front_face } else { Face::Sketch }, window); }
         }).absolute().inset_0() };
-        let photo = pose.papers.first().zip(photos.first()).map(|(p, path)| {
-            // a hairline inside the print's edge, so a white picture still reads as a print
-            div().absolute().left(px(p.cx - p.w / 2.)).top(px(p.cy - p.h / 2.)).w(px(p.w)).h(px(p.h)).p(px(4.)).rounded(px(10.)).overflow_hidden()
-                .child(crate::editor::image::picture(path, p.w.max(p.h)).size_full().rounded(px(7.)).object_fit(ObjectFit::Cover))
-        });
         let title = pose.papers.first().zip(kids.first()).map(|(p, k)| if front_face == Face::Content {
             div().absolute().left(px(p.cx - p.w / 2.)).top(px(p.cy - p.h / 2.)).w(px(p.w)).h(px(p.h)).rounded(px(10.)).overflow_hidden()
                 .child(self.thumb_page(k, 12.))
@@ -541,7 +530,7 @@ impl Workspace {
                     w.row_menu = Some(RowMenu { id: menu_id.clone(), pos: ev.position, corner: Anchor::TopLeft, sub: false, batch: false, from: None });
                     cx.notify();
                 })))
-            .child(back).children(photo).children(title).child(front_glass).child(label).children(check)
+            .child(back).children(title).child(front_glass).child(label).children(check)
             // Touch: a long press picks it up (a phone's page: its menu first, `phone.rs`).
             .when(self.batch.is_none() && crate::design::touch(), |d| d.child(self.doc_card_hold(&id, cx)))
             .children(crate::devtools::anchor_probe(format!("card:{}", display_title(&e.title))))
@@ -940,11 +929,6 @@ impl Workspace {
 pub(crate) struct FileDrop {
     paths: Vec<std::path::PathBuf>,
     md: usize,
-    xml: usize,
-    /// CSV / TSV: each becomes a 数据库.
-    csv: usize,
-    /// 思源笔记 exports (`.sy.zip`).
-    sy: usize,
     dirs: usize,
     other: usize,
     at: Point<Pixels>,
@@ -977,17 +961,14 @@ const ART_H: f32 = 168.;
 
 impl FileDrop {
     fn new(paths: Vec<std::path::PathBuf>) -> Self {
-        let (mut md, mut xml, mut csv, mut sy, mut dirs, mut other) = (0, 0, 0, 0, 0, 0);
+        let (mut md, mut dirs, mut other) = (0, 0, 0);
         for p in &paths {
             if p.fs_is_dir() { dirs += 1; }
             else if crate::local_files::is_markdown_path(p) { md += 1; }
-            else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")) { xml += 1; }
-            else if crate::transfer::is_csv_path(p) { csv += 1; }
-            else if crate::transfer::is_siyuan_zip(p) { sy += 1; }
             else { other += 1; }
         }
         Self {
-            paths, md, xml, csv, sy, dirs, other, at: point(px(0.), px(0.)), over: None, zone: Default::default(), inside: false, drop_at: point(px(0.), px(0.)),
+            paths, md, dirs, other, at: point(px(0.), px(0.)), over: None, zone: Default::default(), inside: false, drop_at: point(px(0.), px(0.)),
             show: Fade::new(0., 240., 21.), veil: Fade::new(0., 160., 25.), arm: Fade::new(0., 300., 23.),
             dip: Fade::new(0., 520., 15.), land: Fade::new(0., 150., 21.), shake: Fade::new(0., 700., 9.),
             // Each paper surfaces a little after the one in front.
@@ -996,7 +977,7 @@ impl FileDrop {
         }
     }
 
-    fn importable(&self) -> usize { self.md + self.xml + self.csv + self.sy + self.dirs }
+    fn importable(&self) -> usize { self.md + self.dirs }
 
     /// The pointer went somewhere else that takes the drop (the sidebar).
     pub(crate) fn leave(&mut self) { if self.landed.is_none() { self.leaving = true; } }
@@ -1005,9 +986,6 @@ impl FileDrop {
     fn summary(&self) -> String {
         let mut parts = vec![];
         if self.md > 0 { parts.push(crate::localized_count!(self.md, "{} 个 Markdown 文件", "{} Markdown file", "{} Markdown files", self.md)); }
-        if self.xml > 0 { parts.push(crate::localized_count!(self.xml, "{} 个 DocxXML 文件", "{} DocxXML file", "{} DocxXML files", self.xml)); }
-        if self.csv > 0 { parts.push(crate::localized_count!(self.csv, "{} 个 CSV 文件", "{} CSV file", "{} CSV files", self.csv)); }
-        if self.sy > 0 { parts.push(crate::localized_count!(self.sy, "{} 个思源笔记导出包", "{} SiYuan export", "{} SiYuan exports", self.sy)); }
         if self.dirs > 0 { parts.push(crate::localized_count!(self.dirs, "{} 个文件夹", "{} folder", "{} folders", self.dirs)); }
         if self.other > 0 && !parts.is_empty() { parts.push(crate::localized_format!("{} 个不支持的文件会被跳过", "{} unsupported skipped", self.other)); }
         parts.join(" · ")
@@ -1015,7 +993,7 @@ impl FileDrop {
 
     /// The front paper's tag: what kind of file leads.
     fn tag(&self) -> Option<&'static str> {
-        if self.md > 0 { Some("MD") } else if self.xml > 0 { Some("XML") } else if self.csv > 0 { Some("CSV") } else if self.sy > 0 { Some("SY") } else { None }
+        if self.md > 0 { Some("MD") } else { None }
     }
 }
 
@@ -1084,8 +1062,7 @@ impl Workspace {
         d.dip.v += 5.5;
         if let Some(f) = d.over.as_ref().and_then(|k| self.folder_page.folders.fx.get_mut(k)) { f.dip.v += 5.5; }
         // Files and folders in one import: one at a time, a second would be dropped while the first runs.
-        let paths: Vec<_> = d.paths.iter().filter(|p| p.fs_is_dir() || crate::local_files::is_markdown_path(p) || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml"))
-            || crate::transfer::is_csv_path(p) || crate::transfer::is_siyuan_zip(p)).cloned().collect();
+        let paths: Vec<_> = d.paths.iter().filter(|p| p.fs_is_dir() || crate::local_files::is_markdown_path(p)).cloned().collect();
         if !paths.is_empty() { self.import_paths(&paths, target, false, window, cx); }
         cx.notify();
     }
@@ -1160,7 +1137,7 @@ impl Workspace {
         let pose = Pose { w, h, lift, open: o, yl: 0.49 * h + lean, yr: 0.54 * h + lean, inset: -(3. * o + 7. * m), papers };
         let tag = d.tag();
         // The front paper's name: the first file of the kind it shows.
-        let first = d.paths.iter().find(|p| match tag { Some("MD") => crate::local_files::is_markdown_path(p), Some("CSV") => crate::transfer::is_csv_path(p), Some(_) => p.extension().is_some_and(|x| x.eq_ignore_ascii_case("xml")), None => p.fs_is_dir() })
+        let first = d.paths.iter().find(|p| match tag { Some(_) => crate::local_files::is_markdown_path(p), None => p.fs_is_dir() })
             .or(d.paths.first()).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let summary = d.summary();
         let record = d.zone.clone();

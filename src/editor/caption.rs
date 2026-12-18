@@ -276,13 +276,10 @@ impl Editor {
     }
 
     /// A click on a rendered caption puts the caret back into its source field.
-    pub(super) fn focus_caption(&mut self, id: BlockId, kind: CaptionKind, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn focus_caption(&mut self, id: BlockId, _kind: CaptionKind, window: &mut Window, cx: &mut Context<Self>) {
         if self.read_only { return }
         self.core.clear_block_sel();
         self.menu = None;
-        if kind == CaptionKind::Image {
-            self.edit_caption(id, window, cx);
-        }
         // The click position is not part of the rendered caption, so the
         // source opens with the caret at its end (the usual place to append).
         if let Some(f) = self.caption_field(id) {

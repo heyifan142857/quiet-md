@@ -57,13 +57,14 @@ impl<C: Client<XEvent = xproto::KeyPressEvent>> ClientHandler<C> for XimHandler 
 
     fn handle_create_ic(
         &mut self,
-        _client: &mut C,
-        _input_method_id: u16,
+        client: &mut C,
+        input_method_id: u16,
         input_context_id: u16,
     ) -> Result<(), ClientError> {
         self.connected = true;
         self.ic_id = input_context_id;
-        Ok(())
+        // quiet.md: IBus only sends composition to a focused XIM context.
+        client.set_focus(input_method_id, input_context_id)
     }
 
     fn handle_commit(

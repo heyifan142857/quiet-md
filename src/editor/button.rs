@@ -238,9 +238,6 @@ impl Editor {
         if self.button_under(p) != Some(at) {
             return;
         }
-        if let Some(f) = self.core.file_at(at) {
-            return self.open_file(super::file::local_path(&f).as_deref(), cx);
-        }
         if let Some(id) = self.core.footnote_at(at) {
             return self.jump_to_footnote(&id, cx);
         }
@@ -339,9 +336,6 @@ impl Editor {
         let at_ = self.btn.card?;
         if self.read_only || self.menu.is_some() || !self.core.sel.is_collapsed() {
             return None;
-        }
-        if let Some(f) = self.core.file_at(at_) {
-            return self.file_card(at_, &f, cx);
         }
         if let Some(r) = self.core.reminder_at(at_) {
             return self.reminder_card(at_, &r, window, cx);

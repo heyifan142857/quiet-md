@@ -17,8 +17,6 @@ use crate::design::Pointer;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EmojiTarget {
     Callout(BlockId),
-    /// 文档图标: a tab bar (表情符号 only — no 图标 tab) and 移除.
-    DocIcon,
 }
 
 /// 456 wide; the picker's 380 plus 10 of padding above it (no tab bar).
@@ -179,7 +177,6 @@ impl Editor {
         self.close_menu_focus(window, cx);
         match target {
             EmojiTarget::Callout(block) => self.set_callout(block, |_, _, _, em| *em = e.char.to_string(), window, cx),
-            EmojiTarget::DocIcon => self.pick_doc_icon(Some(e), cx),
         }
     }
 
@@ -192,13 +189,11 @@ impl Editor {
                 // 1px border + 16 padding.
                 Some(Bounds::new(b.origin + point(px(17.), px(17.)), size(px(24.), px(h))))
             }
-            EmojiTarget::DocIcon => self.cover_ui.icon_bounds.get(),
         }
     }
 
     pub(super) fn emoji_picker(&self, target: EmojiTarget, selected: usize, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let a = self.emoji_anchor(target)?;
-        let tabs = target == EmojiTarget::DocIcon;
         let phone = crate::theme::compact(f32::from(self.pane_size().width));
         let vp = window.viewport_size();
         let ime = f32::from(window.insets().ime.bottom);
@@ -208,7 +203,7 @@ impl Editor {
         // A phone's cells share its width (eleven of the desktop's do not fit).
         let cell_w = if phone { ((f32::from(vp.width) - 16.) / PER_LINE as f32 - 1.).floor().min(CELL) } else { CELL };
         let row_x = if phone { ((f32::from(vp.width) - PER_LINE as f32 * (cell_w + 1.)) / 2.).max(4.) } else { INSET };
-        let h = if tabs { H + TABS_H - 10. } else { H } + scroll_h - SCROLL_H;
+        let h = H + scroll_h - SCROLL_H;
         let q = self.emoji_query(cx);
         let searching = !q.is_empty();
         let secs = sections(&q);
@@ -375,27 +370,7 @@ impl Editor {
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-            .when(tabs, |d| {
-                d.child(
-                    div().flex_none().h(px(TABS_H)).pl(px(24.)).flex().child(
-                        div().pt(px(20.)).pb(px(12.)).text_size(px(13.)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).text_color(crate::design::color::foreground()).child(crate::settings::text("表情符号")),
-                    ),
-                )
-                .child(
-                    Button::ghost("emoji-remove")
-                        .absolute()
-                        .top(px(15.))
-                        .right(px(21.))
-                        .text_color(color::muted_foreground())
-                        .label(crate::settings::text("移除"))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(|ed, _, window, cx| {
-                            ed.close_menu_focus(window, cx);
-                            ed.pick_doc_icon(None, cx);
-                        })),
-                )
-            })
-            .child(div().flex_none().pt(px(if tabs { INSET - 10. } else { INSET })).pl(px(INSET)).when(phone, |d| d.pr(px(INSET))).flex().gap(px(7.)).child(search).child(random))
+            .child(div().flex_none().pt(px(INSET)).pl(px(INSET)).when(phone, |d| d.pr(px(INSET))).flex().gap(px(7.)).child(search).child(random))
             .child(scroll)
             .child(nav);
 

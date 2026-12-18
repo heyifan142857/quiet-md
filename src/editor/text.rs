@@ -461,7 +461,6 @@ enum EqBody {
     Button { line: ShapedLine, font: Font, color: String, disabled: bool, editing: bool, bh: f32, wrap_h: f32, pad: f32 },
     /// 文本视图 attachment: the type icon box (x, y, size) and the name
     /// painted from `text_x` in the row's line box.
-    File { line: ShapedLine, font: Font, kind: crate::editor::file::Kind, icon: [f32; 3], text_x: f32 },
     /// An @文档 link: page icon (or the page's emoji) and title.
     Doc { line: ShapedLine, font: Font, emoji: Option<ShapedLine>, deleted: bool, icon: [f32; 3], text_x: f32 },
     /// 日期提醒: the clock icon box (x, y, size), filled when it notifies,
@@ -474,7 +473,6 @@ enum EqBody {
 enum ObjSrc {
     Eq(String),
     Btn(crate::model::InlineButton, bool),
-    File(crate::model::FileBlock),
     Rem(crate::model::InlineReminder),
     Doc(crate::model::InlineDocLink),
     Note(String),
@@ -577,34 +575,6 @@ fn reminder_geom(ix: usize, r: &crate::model::InlineReminder, spec: &TextSpec, w
     }
 }
 
-/// `.embed-inline-link.file-block`: the type icon (1.15em, raised 2px)
-/// and the name in the link colour, padding 0 2px.
-fn file_geom(ix: usize, f: &crate::model::FileBlock, spec: &TextSpec, row_w: f32, window: &mut Window) -> EqGeom {
-    let (fs, lh) = (spec.size, spec.line_height);
-    let font = Font {
-        family: theme::DOC_UI_FONT.into(),
-        features: FontFeatures::default(),
-        fallbacks: Some(FontFallbacks::from_fonts(vec!["PingFang SC".into(), "Apple Color Emoji".into()])),
-        weight: spec.weight,
-        style: FontStyle::Normal,
-    };
-    let name: String = f.name.chars().take(200).collect();
-    let run = TextRun { len: name.len(), font: font.clone(), color: Theme::link(), background_color: None, underline: None, strikethrough: None };
-    let line = window.text_system().shape_line(name.into(), px(fs), &[run], None);
-    let s = (fs * 1.15).round();
-    let text_x = 2. + s + 4.;
-    let w = (text_x + f32::from(line.width) + 2.).min(row_w.max(text_x + 2.));
-    EqGeom {
-        ix,
-        display: false,
-        adv: w,
-        box_y: [0., lh],
-        view: [0., 0., w, lh],
-        placeholder: false,
-        ext: Some([0., lh]),
-        body: EqBody::File { line, font, kind: crate::editor::file::kind_of(&f.name), icon: [2., (lh - s) / 2. - 1., s], text_x },
-    }
-}
 
 /// `.docx-button-component__wrapper { margin: 2px 4px }` around
 /// `.docx-button-component { padding: 0 8px }`.
@@ -1023,10 +993,6 @@ impl Element for RichTextElement {
                     for (i, _) in self.text.text[r.clone()].char_indices() {
                         eq_src.push((r.start + i, ObjSrc::Eq(src.to_string())));
                     }
-                } else if let Some(f) = obj.file() {
-                    for (i, _) in self.text.text[r.clone()].char_indices() {
-                        eq_src.push((r.start + i, ObjSrc::File(f.clone())));
-                    }
                 } else if let Some(l) = obj.doc_link() {
                     for (i, _) in self.text.text[r.clone()].char_indices() {
                         eq_src.push((r.start + i, ObjSrc::Doc(l.clone())));
@@ -1109,7 +1075,6 @@ impl Element for RichTextElement {
                         g
                     }
                     ObjSrc::Btn(b, editing) => Rc::new(button_geom(*ix, b, *editing, &spec, row_w, window)),
-                    ObjSrc::File(f) => Rc::new(file_geom(*ix, f, &spec, row_w, window)),
                     ObjSrc::Rem(r) => Rc::new(reminder_geom(*ix, r, &spec, window)),
                     ObjSrc::Doc(l) => Rc::new(doc_geom(*ix, l, &spec, row_w, window)),
                     ObjSrc::Note(id) => Rc::new(note_geom(*ix, id, &spec, window)),
@@ -1437,7 +1402,6 @@ impl Element for RichTextElement {
                     }
                 }
                 EqBody::Button { .. } => self.paint_button(eq, window, cx),
-                EqBody::File { .. } => self.paint_file(eq, window, cx),
                 EqBody::Doc { .. } => self.paint_doc(eq, window, cx),
                 EqBody::Reminder { .. } => self.paint_reminder(eq, window, cx),
                 EqBody::Note { .. } => self.paint_note(eq, window, cx),
@@ -1560,24 +1524,6 @@ impl RichTextElement {
         });
     }
 
-    fn paint_file(&self, eq: &PlacedEq, window: &mut Window, cx: &mut App) {
-        let EqBody::File { line, font, kind, icon, text_x } = &eq.geom.body else { return };
-        let ix = eq.geom.ix;
-        let v = eq.view;
-        if self.selection.as_ref().is_some_and(|s| s.start <= ix && ix + 3 <= s.end) {
-            window.paint_quad(fill(v, Theme::selection()));
-        }
-        let o = eq.origin;
-        let ib = Bounds::new(point(o.x + px(icon[0]), o.y + px(icon[1])), size(px(icon[2]), px(icon[2])));
-        crate::editor::file::paint_type_icon(*kind, ib, window, cx);
-        let color = if self.hovered(eq, window) { Theme::link_hover() } else { Theme::link() };
-        let run = TextRun { len: line.text.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
-        let line = window.text_system().shape_line(line.text.clone(), line.font_size, &[run], None);
-        let clip = Bounds::new(point(o.x + px(*text_x), v.top()), size((v.size.width - px(text_x + 2.)).max(px(0.)), v.size.height));
-        window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
-            let _ = line.paint(point(o.x + px(*text_x), v.top()), v.size.height, TextAlign::Left, None, window, cx);
-        });
-    }
 
     fn paint_doc(&self, eq: &PlacedEq, window: &mut Window, cx: &mut App) {
         let EqBody::Doc { line, font, emoji, deleted, icon, text_x } = &eq.geom.body else { return };
@@ -1650,7 +1596,7 @@ impl RichTextElement {
         for e in placed {
             let cursor = match &e.geom.body {
                 EqBody::Doc { .. } | EqBody::Note { .. } => CursorStyle::PointingHand,
-                EqBody::Button { disabled: false, .. } | EqBody::File { .. } | EqBody::Reminder { .. } => crate::design::CONTROL_CURSOR,
+                EqBody::Button { disabled: false, .. } | EqBody::Reminder { .. } => crate::design::CONTROL_CURSOR,
                 _ => CursorStyle::Arrow,
             };
             window.set_cursor_style(cursor, &e.hitbox);

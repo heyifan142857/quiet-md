@@ -188,8 +188,8 @@ fn own_ids(app_data: &Path) -> Vec<String> {
 ///   this one's are one person's one after the other, the later's kept (`engine::Options::other`;
 ///   records made before 0.2.6 said otherwise). The file has this one's.
 fn moot(c: &Conflict, own: &[String]) -> bool {
-    let own_meta = |id: &String| c.path.strip_prefix(".quiet/meta/").and_then(|r| r.strip_prefix(id.as_str())).is_some_and(|r| r.starts_with('/') || r == ".json")
-        || c.path.strip_prefix(".quiet/comments/").and_then(|r| r.strip_prefix(id.as_str())).is_some_and(|r| r.starts_with('/'));
+    let own_meta = |id: &String| c.path.strip_prefix(".inkfold/meta/").and_then(|r| r.strip_prefix(id.as_str())).is_some_and(|r| r.starts_with('/') || r == ".json")
+        || c.path.strip_prefix(".inkfold/comments/").and_then(|r| r.strip_prefix(id.as_str())).is_some_and(|r| r.starts_with('/'));
     crate::remote::engine::merges_itself(&c.path) || own.contains(&c.theirs_device_id) || own.iter().any(own_meta)
         || (!c.outside && !c.theirs_device.is_empty() && c.theirs_device == crate::store::device().label())
 }
@@ -267,7 +267,7 @@ pub fn pending(app_data: &Path, root_key: &str, root: &Path) -> Vec<Pending> {
         if gone {
             let name = path.rsplit('/').next().unwrap_or(&path).to_string();
             let files = files.get_or_insert_with(|| folder.list().map(|l| l.into_iter().map(|f| f.path).collect()).unwrap_or_default());
-            let same: Vec<&String> = files.iter().filter(|f| !f.starts_with(".quiet/") && f.rsplit('/').next() == Some(name.as_str())).collect();
+            let same: Vec<&String> = files.iter().filter(|f| !f.starts_with(".inkfold/") && f.rsplit('/').next() == Some(name.as_str())).collect();
             if let [to] = same[..] {
                 let moved = Conflict { path: to.clone(), ..c.clone() };
                 if let Ok(p) = save(app_data, root_key, &moved) { let _ = resolve(&record); record = p; path = to.clone(); gone = false; }

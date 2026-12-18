@@ -163,11 +163,9 @@ mod tests {
         #[cfg(target_os = "windows")]
         let (platform, family): (Arc<dyn gpui::PlatformTextSystem>, &str) = (Arc::new(gpui_windows::DirectWriteTextSystem::new().unwrap()), "Segoe UI");
         #[cfg(target_os = "linux")]
-        let (platform, family): (Arc<dyn gpui::PlatformTextSystem>, &str) = (Arc::new(gpui_wgpu::CosmicTextSystem::new_without_system_fonts("Inter")), "Inter");
+        let (platform, family): (Arc<dyn gpui::PlatformTextSystem>, &str) = (Arc::new(gpui_wgpu::CosmicTextSystem::new("sans-serif")), "Inter");
         let ts = Arc::new(gpui::TextSystem::new(platform));
         ts.add_fonts(vec![std::borrow::Cow::Borrowed(crate::assets::get(FONT).unwrap())]).unwrap();
-        #[cfg(target_os = "linux")]
-        ts.add_fonts(vec![std::borrow::Cow::Borrowed(include_bytes!("../web/fonts/Inter-Regular.ttf"))]).unwrap();
         ts.set_bitmap_emoji(Some(BitmapEmoji { family: FAMILY.into(), clusters: Arc::new(clusters), image: Arc::new(image), pictured: Arc::new(pictured) })).unwrap();
         let wts = gpui::WindowTextSystem::new(ts);
         let t = "a👍b❤️c";

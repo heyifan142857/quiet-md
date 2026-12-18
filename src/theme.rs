@@ -680,7 +680,7 @@ pub const SIDEBAR_MIN_CONTENT: f32 = 540.0;
 // (app.quiet.md) fills the browser tab and an agent's side panel (`window.QUIET_MD_EMBED`) frames
 // none, so there its controls sit at the left as on Windows.
 /// Whether the window has traffic lights at its top left (macOS, and the web demo's drawn ones).
-pub fn traffic_lights() -> bool { cfg!(target_os = "macos") || (cfg!(target_family = "wasm") && !crate::cloud::web_client() && !embedded()) }
+pub fn traffic_lights() -> bool { cfg!(target_os = "macos") || (cfg!(target_family = "wasm") && !false && !embedded()) }
 fn embedded() -> bool {
     #[cfg(target_family = "wasm")]
     return crate::web::embedded();

@@ -104,17 +104,7 @@ fn block(b: &Block, dir: &Path, out: &mut String) {
         BlockKind::Table(t) => table(t, dir, out),
         BlockKind::Grid | BlockKind::Column { .. } => write_blocks(&b.children, dir, out),
         BlockKind::File(f) => { let _ = write!(out, "<p>{}</p>", esc(&f.name)); }
-        BlockKind::DataTable(t) => {
-            let grid = crate::table::block_grid(dir, t);
-            if grid.is_empty() { return }
-            out.push_str("<table border=\"1\" style=\"border-collapse:collapse\">");
-            for (i, row) in grid.iter().enumerate() {
-                out.push_str("<tr>");
-                for cell in row { let _ = write!(out, "<{0}>{1}</{0}>", if i == 0 { "th" } else { "td" }, esc(cell)); }
-                out.push_str("</tr>");
-            }
-            out.push_str("</table>");
-        }
+        BlockKind::DataTable(_) => {}
         BlockKind::Board(bd) => {
             for line in bd.plain_text().lines().filter(|l| !l.trim().is_empty()) { let _ = write!(out, "<p>{}</p>", esc(line)); }
         }

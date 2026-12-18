@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Inkfold
+GenericName=Markdown Notebook
+GenericName[zh_CN]=Markdown 笔记本
+Comment=Write and search local Markdown notes
+Comment[zh_CN]=编写和搜索本地 Markdown 笔记
+Exec=inkfold %F
+Icon=io.github.heyifan142857.Inkfold
+StartupWMClass=io.github.heyifan142857.Inkfold
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/markdown;text/x-markdown;
+Keywords=Markdown;Notes;Vim;

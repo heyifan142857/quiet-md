@@ -1,6 +1,6 @@
 //! A page or folder moved into another top-level folder: in the Finder, a
 //! file put somewhere else. Each top-level folder is a library of its own
-//! (its `.quiet/`, its index), so the move is one library handing entries to
+//! (its `.inkfold/`, its index), so the move is one library handing entries to
 //! another: the files go over (renamed on the same disk, else copied and the
 //! originals removed), the entries keep their ids and everything the index
 //! says about them (pins, order, 页宽 …), and the source writes them
@@ -23,11 +23,11 @@
 //!
 //! The order keeps both libraries whole at every step (a crash leaves the
 //! page in one of them, at worst in both, never half of it): a copy is made
-//! under the target's `.quiet/moving/` first, out of every listing; the
+//! under the target's `.inkfold/moving/` first, out of every listing; the
 //! target's index names the entries before their files arrive (an entry
 //! without its file is dropped by the next `list`); the files arrive by one
 //! rename; only then does the source let go of them. Whatever is left in
-//! `.quiet/moving/` afterwards is a copy the move no longer needs, and the
+//! `.inkfold/moving/` afterwards is a copy the move no longer needs, and the
 //! next move clears it.
 
 use super::*;
@@ -92,7 +92,7 @@ fn remove_tree(p: &Path) -> std::io::Result<()> { if p.fs_is_dir() { crate::vfs:
 impl Store {
     fn moving_dir(&self) -> PathBuf { self.internal().join("moving") }
 
-    /// What an earlier move left in `.quiet/moving/` (see the top of this file): never needed again.
+    /// What an earlier move left in `.inkfold/moving/` (see the top of this file): never needed again.
     fn clear_moving(&self) {
         let Ok(list) = crate::vfs::read_dir(self.moving_dir()) else { return };
         for e in list.flatten() { let _ = remove_tree(&e.path()); }
@@ -151,6 +151,7 @@ impl Store {
         let (here, there) = (crate::top_folders::plain(self.abs(parent_rel(&m.rel)).fs_canonicalize().unwrap_or_default()), crate::top_folders::plain(to.abs(&parent.and_then(|p| to.index.get(p)).map(|p| p.rel.clone()).unwrap_or_default()).fs_canonicalize().unwrap_or_default()));
         anyhow::ensure!(here != there || here.as_os_str().is_empty(), "已在这个文件夹里");
         anyhow::ensure!(m.folder.is_none() || !there.starts_with(here.join(base_name(&m.rel))), "不能移动到自身或后代文件夹中");
+        self.check_folder_contents(id)?;
         self.clear_moving();
         to.clear_moving();
         // What goes: `id`, and for a folder all that is in it (its files of kinds this build does not know too).
@@ -235,7 +236,7 @@ impl Store {
         }
         let undo = |to: &mut Store| { to.index = previous.clone(); for (k, _) in &foreign { to.foreign.remove(k); } };
 
-        // A copy first when the target is on another disk: in its `.quiet/moving/`, listed nowhere.
+        // A copy first when the target is on another disk: in its `.inkfold/moving/`, listed nowhere.
         let (from, dest) = (self.abs(&m.rel), to.abs(&rel));
         let token = uuid::Uuid::new_v4().to_string();
         let staged = to.moving_dir().join(&token).join(base_name(&rel));
@@ -281,15 +282,6 @@ impl Store {
         }
         // 数据表's 笔记 cells, paths from the table's file: those of a moved table that leave
         // the moved folder, and those of a table left behind that point into it.
-        for (k, now) in new_rel.iter().filter(|(k, _)| crate::table::sqlite::available() && to.index.get(*k).is_some_and(|c| c.folder.is_none() && c.kind == DocKind::Table)) {
-            let (was, now_dir) = (parent_rel(&self.index[k].rel).to_string(), parent_rel(now).to_string());
-            let r = crate::table::sqlite::rewrite_notes(&to.abs(now), |href| {
-                let target = layout::resolve(&was, href)?;
-                let new = match moved(&target) { Some(r) => layout::relative(&now_dir, &r), None => crate::paths::portable(&src_top.join(&target), &dst_top.join(&now_dir))? };
-                (new != href).then_some(new)
-            });
-            if let Err(e) = r { to.warnings.push(format!("未能更新数据库中的笔记路径（{now}）：{e}")); }
-        }
         // 版本历史 goes along, by id.
         let history: Vec<&String> = ids.iter().filter(|k| copy_history(&self.history_base(), &to.history_base(), k)).collect();
 
@@ -336,17 +328,6 @@ impl Store {
                 Err(e) => self.warnings.push(format!("未能更新文档中的链接（{}）：{e}", self.index[&k].rel)),
             }
         }
-        if crate::table::sqlite::available() {
-            let tables: Vec<String> = self.index.values().filter(|c| c.folder.is_none() && !c.local() && c.kind == DocKind::Table).map(|c| c.rel.clone()).collect();
-            for now in tables {
-                let dir = parent_rel(&now).to_string();
-                let r = crate::table::sqlite::rewrite_notes(&self.abs(&now), |href| {
-                    let r = moved(&layout::resolve(&dir, href)?)?;
-                    crate::paths::portable(&dst_top.join(r), &src_top.join(&dir)).filter(|n| n != href)
-                });
-                if let Err(e) = r { self.warnings.push(format!("未能更新数据库中的笔记路径（{now}）：{e}")); }
-            }
-        }
         // The page is in the target already: an index not written here only lists it until the next `list` finds its file gone.
         if let Err(e) = self.save_index() { self.warnings.push(format!("已移到另一个文件夹，原文件夹的索引未能更新：{e}")); }
         // Only what went over whole: a copy that failed leaves the versions where they were.
@@ -386,7 +367,7 @@ impl Store {
     }
 }
 
-/// `id`'s 版本历史 (`.quiet/history/<id>/`) into another library's, beside what is there;
+/// `id`'s 版本历史 (`.inkfold/history/<id>/`) into another library's, beside what is there;
 /// whether all of it is there now (none to move counts).
 fn copy_history(from: &Path, to: &Path, id: &str) -> bool {
     let (a, b) = (from.join("history").join(id), to.join("history").join(id));
@@ -433,7 +414,7 @@ mod tests {
         d.blocks.push(Block::new(BlockKind::Image { src_kind: "src".into(), src: src.to_string_lossy().into_owned(), width: None, height: None, caption: None, crop: None, share: None }, Default::default()));
     }
     fn entry(s: &mut Store, id: &str) -> Option<Entry> { s.list().into_iter().find(|e| e.id == id) }
-    fn moving_left(l: &Lib) -> usize { crate::vfs::read_dir(l.0.join(".quiet/moving")).map(|d| d.count()).unwrap_or(0) }
+    fn moving_left(l: &Lib) -> usize { crate::vfs::read_dir(l.0.join(".inkfold/moving")).map(|d| d.count()).unwrap_or(0) }
 
     /// The folder a page moved out of to another top-level folder, left empty, still shows.
     #[test]
@@ -581,7 +562,7 @@ mod tests {
     }
 
     /// The process dies midway: opened again, the page is in one library or the other,
-    /// whole, and what the move left in `.quiet/moving/` goes with the next one.
+    /// whole, and what the move left in `.inkfold/moving/` goes with the next one.
     #[test]
     fn a_move_cut_short_leaves_both_libraries_whole() {
         for (step, other) in [(1, false), (1, true), (2, false), (2, true)] {
@@ -634,34 +615,4 @@ mod tests {
         assert!(other.ends_with("/%E5%8F%A6%20%E4%B8%80%E4%B8%AA.md#尾") || other.ends_with("/另%20一个.md#尾"), "{text}");
     }
 
-    /// 数据表 笔记 cells are paths from the table's file: a moved table's cell to a note left
-    /// behind, and a cell of a table left behind to a moved note, read the same notes afterwards.
-    #[cfg(not(target_family = "wasm"))]
-    #[test]
-    fn note_cells_follow_both_ways() {
-        use crate::table::{Base, Doc, FieldType, FieldOpts, Value};
-        let (la, lb) = (Lib::new("a"), Lib::new("b"));
-        let (mut a, mut b) = (la.open(), lb.open());
-        let f = a.create_folder("夹", None).unwrap();
-        a.create_from(&doc("留下")).unwrap();
-        a.create_from_in(&doc("走"), Some(&f)).unwrap();
-        let table = |cell: &str| {
-            let mut d = Doc::new(Base::blank_seeded(1_800_000_000_000, 9));
-            let t = d.base.tables[0].id;
-            let note = d.add_field(t, None, "笔记", FieldType::Note, FieldOpts::default()).unwrap();
-            let row = d.base.tables[0].records[0].id;
-            assert!(d.set_cells(t, vec![(row, note, Value::Text(cell.into()))]));
-            (d.base, note)
-        };
-        let (inside, note) = table("../留下.xml");
-        a.create_table_in("里面", &inside, Some(&f)).unwrap();
-        let (outside, _) = table("夹/走.xml");
-        a.create_table_in("外面", &outside, None).unwrap();
-        a.move_across(&mut b, &f, None, Place::Before(None)).unwrap();
-        let cell = |p: &Path| crate::table::sqlite::load(p).unwrap().tables[0].records[0].get(note).clone();
-        let at = |dir: &Path, v: Value| { let Value::Text(t) = v else { panic!("{v:?}") }; crate::paths::resolve(&t, dir).fs_canonicalize().unwrap() };
-        assert_eq!(at(&lb.0.join("夹"), cell(&lb.0.join("夹/里面.sqlite"))), la.0.join("留下.xml").fs_canonicalize().unwrap());
-        let outer = a.list().into_iter().find(|e| e.title == "外面").map(|e| la.0.join(&e.meta.rel)).unwrap();
-        assert_eq!(at(&la.0, cell(&outer)), lb.0.join("夹/走.xml").fs_canonicalize().unwrap());
-    }
 }

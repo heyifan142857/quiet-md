@@ -1,4 +1,4 @@
-//! `quietmd://` links: how another program (the `quiet` CLI's `quiet open`) asks the
+//! `inkfold://` links: how another program (the `quiet` CLI's `quiet open`) asks the
 //! app to show something. They only navigate: open a document (at one block, or at
 //! an element of one of its boards: `board::element_link`) or a folder's page. Nothing in one writes, runs or reaches outside what is already
 //! open, and anything else in one (another action, an unknown or repeated
@@ -6,7 +6,7 @@
 
 use crate::block_ref;
 
-pub const SCHEME: &str = "quietmd";
+pub const SCHEME: &str = "inkfold";
 
 /// What a link shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,11 +20,7 @@ pub enum Target {
     Folder { top: String, folder: Option<String> },
     /// 回收站 (every top-level folder's).
     Trash,
-    /// Settings › Sync; with `connect`, a server of the person's own to connect to
-    /// (`https://<server>/pair#<secret>`, the QR code 添加设备 shows), which the page offers and connects
-    /// to only once the person says so (cloud-self-host.md §1.3).
-    Sync { connect: Option<String> },
-    /// Nothing more than the app itself (`quietmd://open`): it comes forward as it is. The
+    /// Nothing more than the app itself (`inkfold://open`): it comes forward as it is. The
     /// website's 打开 Quiet after the desktop signs in.
     App,
 }
@@ -70,7 +66,6 @@ impl Target {
                 if let Some(f) = folder { q.push(("folder", f)); }
             }
             Target::Trash => q.push(("view", "trash")),
-            Target::Sync { connect } => { q.push(("view", "sync")); if let Some(c) = connect { q.push(("connect", c)); } }
             Target::App => return format!("{SCHEME}://open"),
         }
         format!("{SCHEME}://open?{}", q.iter().map(|(k, v)| format!("{k}={}", encode(v))).collect::<Vec<_>>().join("&"))
@@ -85,11 +80,11 @@ impl Target {
         let query = query.split_once('#').map_or(query, |(q, _)| q);
         if action.trim_end_matches('/') != "open" { return Err(format!("unknown action {:?}: links only open things", action.trim_end_matches('/'))); }
         if !rest.contains(['?', '#']) { return Ok(Target::App) }
-        let (mut top, mut doc, mut block, mut folder, mut view, mut connect, mut comment, mut element) = (None, None, None, None, None, None, None, None);
+        let (mut top, mut doc, mut block, mut folder, mut view, mut comment, mut element) = (None, None, None, None, None, None, None);
         for pair in query.split('&').filter(|p| !p.is_empty()) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
             let v = decode(v).ok_or_else(|| format!("{k}: not a valid value"))?;
-            let slot = match k { "top" => &mut top, "doc" => &mut doc, "block" => &mut block, "folder" => &mut folder, "view" => &mut view, "connect" => &mut connect, "comment" => &mut comment, "element" => &mut element, _ => return Err(format!("unknown parameter {k:?}")) };
+            let slot = match k { "top" => &mut top, "doc" => &mut doc, "block" => &mut block, "folder" => &mut folder, "view" => &mut view, "comment" => &mut comment, "element" => &mut element, _ => return Err(format!("unknown parameter {k:?}")) };
             if slot.is_some() { return Err(format!("{k} given twice")); }
             *slot = Some(v);
         }
@@ -100,12 +95,6 @@ impl Target {
         if let Some(b) = &block && block_ref::parse(b).is_none() { return Err(format!("block: {b:?} is not a block ref (#3.1~k7f2)")); }
         if comment.is_some() && doc.is_none() { return Err("comment needs doc".into()); }
         let others = top.is_some() || doc.is_some() || block.is_some() || folder.is_some() || element.is_some();
-        if view.as_deref() == Some("sync") {
-            if others { return Err("view=sync takes nothing but connect".into()); }
-            if let Some(c) = &connect && crate::remote::cloud::local::Connection::parse(c).is_none_or(|x| c.starts_with(SCHEME) || x.base.is_empty()) { return Err("connect: not a connection link".into()); }
-            return Ok(Target::Sync { connect });
-        }
-        if connect.is_some() { return Err("connect needs view=sync".into()); }
         if let Some(v) = view {
             if v != "trash" { return Err(format!("view: {v:?} is not a page a link opens")); }
             if others || comment.is_some() || element.is_some() { return Err("view=trash takes nothing else".into()); }
@@ -136,28 +125,26 @@ mod tests {
             Target::Folder { top: "0123456789abcdef".into(), folder: Some("f-1".into()) },
             Target::Folder { top: "k".into(), folder: None },
             Target::Trash,
-            Target::Sync { connect: None },
-            Target::Sync { connect: Some("https://quiet-sync.han.workers.dev/pair#qp_5k2m7q3x9w4z6v8t2r5n7p3c4d".into()) },
             Target::App,
         ] {
             let url = t.to_url();
-            assert!(url.starts_with("quietmd://open?") || t == Target::App, "{url}");
+            assert!(url.starts_with("inkfold://open?") || t == Target::App, "{url}");
             assert_eq!(Target::parse(&url), Ok(t), "{url}");
         }
-        assert_eq!(Target::parse("quietmd://open/"), Ok(Target::App));
-        assert_eq!(Target::parse("QuietMD://open/?doc=d&block=%232"), Ok(Target::Doc { top: None, doc: "d".into(), block: Some("#2".into()), comment: None, element: None }));
+        assert_eq!(Target::parse("inkfold://open/"), Ok(Target::App));
+        assert_eq!(Target::parse("InkFold://open/?doc=d&block=%232"), Ok(Target::Doc { top: None, doc: "d".into(), block: Some("#2".into()), comment: None, element: None }));
     }
 
     #[test]
     fn anything_but_opening_is_refused() {
         for bad in [
-            "quietmd://delete?doc=d", "quietmd://open?doc=d&run=x", "quietmd://open?doc=d&doc=e", "quietmd://open?doc=..%2F..%2Fetc", "quietmd://open?doc=a%20b",
-            "quietmd://open?doc=d&block=rm%20-rf", "quietmd://open?doc=d&block=%230", "quietmd://open?doc=d&block=%231~toolong", "quietmd://open?block=%231",
-            "quietmd://open?doc=d&folder=f", "quietmd://open?", "quietmd://open?doc=%ZZ", "quietmd://open?view=settings", "quietmd://open?view=trash&doc=d", "quietmd://open?doc=%E4",
-            "quietmd://open?view=sync&connect=nope", "quietmd://open?connect=https%3A%2F%2Fa.b%2Fpair%23qp_5k2m7q3x9w4z6v8t2r5n7p3c", "quietmd://open?view=sync&doc=d",
-            "quietmd://open?view=sync&connect=quietmd%3A%2F%2Fopen%3Fview%3Dsync", "http://open?doc=d", "file:///tmp/a.md", "quietmd:open?doc=d",
-            "quietmd://open?element=x", "quietmd://open?doc=d&element=a%20b", "quietmd://open?doc=d&element=", "quietmd://open?view=trash&element=x",
+            "inkfold://delete?doc=d", "inkfold://open?doc=d&run=x", "inkfold://open?doc=d&doc=e", "inkfold://open?doc=..%2F..%2Fetc", "inkfold://open?doc=a%20b",
+            "inkfold://open?doc=d&block=rm%20-rf", "inkfold://open?doc=d&block=%230", "inkfold://open?doc=d&block=%231~toolong", "inkfold://open?block=%231",
+            "inkfold://open?doc=d&folder=f", "inkfold://open?", "inkfold://open?doc=%ZZ", "inkfold://open?view=settings", "inkfold://open?view=trash&doc=d", "inkfold://open?doc=%E4",
+            "inkfold://open?view=sync&connect=nope", "inkfold://open?connect=https%3A%2F%2Fa.b%2Fpair%23qp_5k2m7q3x9w4z6v8t2r5n7p3c", "inkfold://open?view=sync&doc=d",
+            "inkfold://open?view=sync&connect=inkfold%3A%2F%2Fopen%3Fview%3Dsync", "http://open?doc=d", "file:///tmp/a.md", "inkfold:open?doc=d",
+            "inkfold://open?element=x", "inkfold://open?doc=d&element=a%20b", "inkfold://open?doc=d&element=", "inkfold://open?view=trash&element=x",
         ] { assert!(Target::parse(bad).is_err(), "{bad}"); }
-        assert!(Target::parse(&format!("quietmd://open?doc={}", "a".repeat(3000))).is_err());
+        assert!(Target::parse(&format!("inkfold://open?doc={}", "a".repeat(3000))).is_err());
     }
 }

@@ -588,9 +588,9 @@ impl Workspace {
             .child(div().h(px(TITLE_H)).flex_none().px(px(16.)).text_size(px(34.)).line_height(px(41.)).font_weight(FontWeight::BOLD).text_color(color::foreground()).truncate()
                 .child(ui_text(title.clone())))
             // end-to-end encryption needing the person: this device waiting to be let in, a new device asking
-            .children(self.e2ee_banner(16., cx));
+            ;
         // Its folder still coming down (a first download): skeleton cards after what is here, not 还是空的.
-        let downloading = self.first_downloading(&fid, cx);
+        let downloading = false;
         if entries.is_empty() && !downloading {
             column = column.child(div().h(px(vh - top - BAR_H - SEARCH_H - TITLE_H - 80.)).flex().child(crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty"))));
         }
@@ -603,15 +603,6 @@ impl Workspace {
         } else { self.phone_cards(&entries, y, vh - top - BAR_H, window, cx) };
         // The previews those cards asked for are built between frames.
         self.pump_thumbs(cx);
-        // as `phone_cards` lays its cards out: two columns, their gap
-        let (rows, rows_h) = if downloading {
-            let vw = f32::from(window.viewport_size().width);
-            let col_w = (vw - 32. - 20.) / 2.;
-            let card_h = (col_w * 1.2).round();
-            let count = if n == 0 { 6 } else { 2 };
-            let skel = self.skeleton_cards(count, n, 2, col_w, card_h, 20., window);
-            (div().flex_none().child(rows).child(div().pt(px(if n == 0 { 8. } else { 0. })).px(px(16.)).child(skel)), rows_h + (count / 2) as f32 * (card_h + 20.) + 8.)
-        } else { (rows, rows_h) };
         // Tall enough to scroll the search field away however short the list; clear of 新建 and the home indicator.
         let fill = (vh - top - BAR_H - TITLE_H - rows_h).max(FAB + 32. + bottom);
         column = column.child(rows).child(div().h(px(fill)).flex_none());
@@ -670,8 +661,8 @@ impl Workspace {
 
     /// A dialog over the page (its scrim): 恢复码, 登录, 确认, 移动, 导出, 导入, 文档信息, 头像, 搜索.
     fn scrim_open(&self) -> bool {
-        self.e2ee_recover.is_some() || self.email_login.is_some() || self.confirm.is_some() || self.move_dlg.is_some()
-            || self.export_md.is_some() || self.import_apps.is_some() || self.doc_info.is_some() || self.avatar_crop.is_some() || self.search_open
+        self.confirm.is_some() || self.move_dlg.is_some()
+            || self.export_md.is_some() || self.doc_info.is_some() || self.search_open
     }
 
     /// The long-pressed row over a dimmed page: the page's first screen in

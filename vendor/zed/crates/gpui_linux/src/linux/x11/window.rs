@@ -1244,6 +1244,16 @@ impl X11WindowStatePtr {
         }
     }
 
+    // quiet.md: a modal editor registers a text handler only while inserting.
+    pub(crate) fn has_text_input(&self) -> bool {
+        let Some(mut handler) = self.state.borrow_mut().input_handler.take() else {
+            return false;
+        };
+        let accepts = handler.query_accepts_text_input();
+        self.state.borrow_mut().input_handler = Some(handler);
+        accepts
+    }
+
     pub fn handle_ime_commit(&self, text: String) {
         if self.is_blocked() {
             return;

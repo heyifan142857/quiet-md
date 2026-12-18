@@ -19,13 +19,13 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// Every file under `dir` but Quiet's own `.quiet/`, by path relative to it.
+/// Every file under `dir` but Quiet's own `.inkfold/`, by path relative to it.
 fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
         for e in std::fs::read_dir(dir).unwrap().flatten() {
             let p = e.path();
             let rel = p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-            if rel == ".quiet" { continue }
+            if rel == ".inkfold" { continue }
             if p.is_dir() { walk(root, &p, out) } else { out.insert(rel, std::fs::read(&p).unwrap()); }
         }
     }
@@ -66,7 +66,7 @@ fn opening_and_saving_unchanged_pages_changes_no_byte() {
     // What Quiet adds to the vault: its own folder, nothing else.
     let mut top: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with('.')).collect();
     top.sort();
-    assert_eq!(top, [".obsidian", ".quiet"]);
+    assert_eq!(top, [".inkfold", ".obsidian"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

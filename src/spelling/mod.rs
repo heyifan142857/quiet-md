@@ -1,29 +1,5 @@
-//! 拼写和语法检查: the system's checker behind one interface, the language a
-//! paragraph is checked in, and the words the user taught.
-//!
-//! Each platform's own service, no bundled dictionaries: NSSpellChecker on
-//! macOS (spelling and grammar, the checker TextEdit and Pages use, with the
-//! system's languages and its automatic language detection), ISpellChecker on
-//! Windows 8 and later, Enchant (else Hunspell) on Linux, loaded when first
-//! needed so a system without either still runs (Settings then says so);
-//! UITextChecker on iOS and the system's spell checker service on Android.
-//! The web build draws text on a canvas, which browsers do not spell check,
-//! and has none.
-//!
-//! What is prose, language detection, the dictionary file's format and how
-//! results follow an edit live in `fdl_core::proofing`; the editor's side
-//! (what is checked when, the wavy lines, the menu) in `editor/proof.rs`.
-
-#[cfg(target_os = "macos")]
-mod mac;
-#[cfg(target_os = "windows")]
-mod win;
-#[cfg(target_os = "linux")]
+//! Optional local spelling via Enchant or Hunspell.
 mod linux;
-#[cfg(target_os = "ios")]
-mod ios;
-#[cfg(target_os = "android")]
-mod android;
 pub mod settings_ui;
 
 pub use fdl_core::proofing::{Issue, Kind, Words};
@@ -52,24 +28,7 @@ pub trait Backend: Send + Sync {
 static BACKEND: OnceLock<Option<Box<dyn Backend>>> = OnceLock::new();
 static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// The system's checker, set up on first use (call it first on the main
-/// thread: AppKit's shared checker is made there).
-pub fn backend() -> Option<&'static dyn Backend> {
-    BACKEND.get_or_init(|| {
-        #[cfg(target_os = "macos")]
-        { mac::Mac::new().map(|b| Box::new(b) as Box<dyn Backend>) }
-        #[cfg(target_os = "windows")]
-        { win::Win::new().map(|b| Box::new(b) as Box<dyn Backend>) }
-        #[cfg(target_os = "linux")]
-        { linux::new() }
-        #[cfg(target_os = "ios")]
-        { ios::Ios::new().map(|b| Box::new(b) as Box<dyn Backend>) }
-        #[cfg(target_os = "android")]
-        { android::Android::new().map(|b| Box::new(b) as Box<dyn Backend>) }
-        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux", target_os = "ios", target_os = "android")))]
-        { None }
-    }).as_deref()
-}
+pub fn backend() -> Option<&'static dyn Backend> { BACKEND.get_or_init(linux::new).as_deref() }
 
 /// The system has a checker this build can use.
 pub fn available() -> bool { backend().is_some() }

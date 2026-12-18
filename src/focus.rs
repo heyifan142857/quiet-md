@@ -83,30 +83,8 @@ impl Focus {
 /// Where the traffic lights sit: the middle of the header row (`HEADER_H`), 20pt in.
 pub fn lights_at() -> Point<Pixels> { point(px(20.), px(HEADER_H / 2. - 7.)) }
 
-/// Give the traffic lights `alpha` (macOS; elsewhere the app draws its own controls). At 0
-/// they are hidden as well, so an unseen 关闭 takes no click. Showing or hiding them has AppKit
-/// lay out its title bar again, at its own height: they are put back on the header's middle.
-fn lights(window: &Window, alpha: f32) {
-    #[cfg(target_os = "macos")]
-    unsafe {
-        use objc::runtime::{NO, Object, YES};
-        use objc::{msg_send, sel, sel_impl};
-        let handle = crate::printing::parent_of(window);
-        if handle == 0 { return }
-        let win: *mut Object = msg_send![handle as *mut Object, window];
-        if win.is_null() { return }
-        // NSWindowCloseButton, NSWindowMiniaturizeButton, NSWindowZoomButton
-        for kind in 0..3usize {
-            let b: *mut Object = msg_send![win, standardWindowButton: kind];
-            if b.is_null() { continue }
-            let _: () = msg_send![b, setHidden: if alpha <= 0. { YES } else { NO }];
-            let _: () = msg_send![b, setAlphaValue: alpha as f64];
-        }
-        window.set_traffic_light_position(lights_at());
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = (window, alpha);
-}
+
+fn lights(_: &Window, _: f32) {}
 
 /// ✕ 退出: the button the strip shows at the right, on the header row's line (a ghost, as the
 /// header's buttons).

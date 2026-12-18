@@ -1527,6 +1527,12 @@ impl X11Client {
     }
 
     fn xim_handle_event(&self, event: Event) -> Option<()> {
+        // quiet.md: leave command keys with the application outside text fields.
+        if let Event::KeyPress(key) | Event::KeyRelease(key) = &event {
+            if !self.get_window(key.event)?.has_text_input() {
+                return self.handle_event(event);
+            }
+        }
         match event {
             Event::KeyPress(event) | Event::KeyRelease(event) => {
                 let mut state = self.0.borrow_mut();

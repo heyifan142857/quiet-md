@@ -143,19 +143,10 @@ impl Store {
             for k in kids { self.copy_into(&k, (note.as_deref() == Some(&k)).then_some(title), Some(&new), copies, template)?; }
             return Ok(new);
         }
-        if m.kind == DocKind::Table && crate::table::sqlite::available() {
-            let own = title.map_or_else(|| stem_of(base_name(&m.rel)).to_string(), str::to_string);
-            let new = self.copy_table_in(id, &own, parent)?;
-            copies.push((id.to_string(), new.clone()));
-            return Ok(new);
-        }
         let mut doc = self.load(id)?;
         if let Some(t) = title { doc.title = crate::model::RichText::plain(t); }
         if let Some((now, zh)) = template && m.kind != DocKind::Board { crate::template::fill_doc(&mut doc, now, zh); }
-        let new = if m.kind == DocKind::Board {
-            let board = doc.blocks.iter().find_map(|b| match &b.kind { crate::model::BlockKind::Board(bd) => Some(bd.clone()), _ => None }).unwrap_or_default();
-            self.create_board_in(&doc.title.text, &board, parent)?
-        } else if m.markdown {
+        let new = if m.markdown {
             // A Markdown file copies as Markdown, into the library even from a 本机文件.
             let front = self.front_matter_of(id);
             self.create_markdown_in(&doc, &front, parent)?
@@ -180,16 +171,6 @@ impl Store {
             let (Some(o), Some(m)) = (self.index.get(old), self.index.get(new)) else { continue };
             if m.folder.is_some() { continue; }
             let (was, dir) = (parent_rel(&o.rel).to_string(), parent_rel(&m.rel).to_string());
-            if m.kind == DocKind::Table && crate::table::sqlite::available() {
-                // A 笔记 cell is a path from the table's file, as the original's.
-                let r = crate::table::sqlite::rewrite_notes(&self.path(new), |href| {
-                    let target = layout::resolve(&was, href)?;
-                    let to = layout::relative(&dir, &moved(&target).unwrap_or(target));
-                    (to != href).then_some(to)
-                });
-                if let Err(e) = r { self.warnings.push(format!("未能更新数据表中的笔记路径（{}）：{e}", m.rel)); }
-                continue;
-            }
             if !m.kind.is_doc() || m.kind == DocKind::Board { continue; }
             let Ok(text) = crate::vfs::read_to_string(self.path(new)) else { continue };
             let Ok(mut doc) = self.parse_doc(new, &text) else { continue };

@@ -17,11 +17,6 @@ pub fn is_markdown_path(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| MARKDOWN_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
-/// A file Quiet edits where it is, by the one list of what it opens
-/// (`shown::LIBRARY_FILES`): Markdown. `Store::open_local` keeps a 本机文件 as
-/// Markdown only: a DocxXML page's file is named by its title and its links and
-/// pictures are read from the library, a 数据库 is found by its place there, and a
-/// 画板 keeps its pictures there, so those are not opened in place.
 pub fn opens_here(p: &std::path::Path) -> bool {
     p.file_name().and_then(|n| n.to_str()).and_then(fdl_core::shown::kind_of_name).is_some_and(|(kind, markdown)| kind.is_doc() && markdown)
 }
@@ -58,7 +53,7 @@ impl Workspace {
     pub fn open_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let (dirs, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.iter().cloned().partition(|p| p.fs_is_dir());
         let (md, other): (Vec<PathBuf>, Vec<PathBuf>) = files.into_iter().partition(|p| is_markdown_path(p));
-        if !other.is_empty() { self.import_paths(&other, None, true, window, cx); }
+        if !other.is_empty() { self.show_toast_kind(ToastKind::Error, tr("只能打开 Markdown 文件", "Only Markdown files can be opened"), cx); }
         if !dirs.is_empty() { self.add_folders(&dirs, window, cx); }
         let mut opened = vec![];
         for p in &md {
@@ -77,63 +72,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// An attachment Quiet edits (`opens_here`): opened where it is like 打开文件…, in a new tab
-    /// here, or the tab already showing it brought forward.
-    pub(crate) fn open_attachment(&mut self, path: &std::path::Path, window: &mut Window, cx: &mut Context<Self>) {
-        match self.store.open_local(path) {
-            Ok(id) => {
-                self.entries.set(self.store.list());
-                self.sort();
-                // This window is being updated: the others are looked through once it is done.
-                let here = window.window_handle();
-                cx.defer(move |cx| show_opened(id, here, cx));
-            }
-            Err(e) => self.show_toast_with(crate::design::Toast::new(ToastKind::Error, tr("打开文件失败", "Opening the file failed")).description(crate::settings::diagnostic(&e.to_string())), cx),
-        }
-        cx.notify();
-    }
-
-    /// A `quietmd://` link another program handed over (`quiet open`): what it names is
+    /// A `inkfold://` link another program handed over (`quiet open`): what it names is
     /// shown here, or a toast says why not. Links only navigate (`fdl_core::app_url`).
     pub(crate) fn open_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         use fdl_core::app_url::Target;
         crate::logging::write(&format!("link {url}"));
         // The Home Screen's long-press menu (`home_shortcuts`), which no link can name.
         if let Some(kind) = url.strip_prefix(crate::home_shortcuts::PREFIX) { return self.home_shortcut(kind, window, cx) }
-        // End-to-end encryption's pairing codes (cloud-e2ee.md §6.3), scanned in the app (`cloud::scan_pair`) or
-        // by the system camera: another device's `pair?` to join it; a browser's `allow?p=<pairing>` to let it in
-        // (only if this account has it asking; the four digits still compared). Phones only: a computer scans nothing.
-        #[cfg(mobile)]
-        if let Some(rest) = url.get(10..).filter(|_| url.get(..10).is_some_and(|p| p.eq_ignore_ascii_case("quietmd://"))) {
-            let act = if rest.starts_with("pair?") { Some(crate::cloud::E2eeAct::JoinQr(url.to_string())) }
-                else if let Some(q) = rest.strip_prefix("allow?") { q.split('&').find_map(|kv| kv.strip_prefix("p=")).filter(|id| !id.is_empty()).map(|id| crate::cloud::E2eeAct::Allow(id.to_string())) }
-                else { None };
-            if let Some(act) = act {
-                // Settings › Sync is where the pairing's four digits show (its notices).
-                self.open_settings(crate::settings::Page::Sync, cx);
-                crate::cloud::Cloud::e2ee(act, cx);
-                return cx.notify();
-            }
-        }
         let missing = |w: &mut Self, msg: &str, cx: &mut Context<Self>| { w.show_toast_kind(ToastKind::Error, msg, cx); cx.notify(); };
         match Target::parse(url) {
             Err(e) => missing(self, &crate::localized_format!("无法打开链接：{}", "Could not open the link: {}", e), cx),
-            Ok(Target::Doc { doc, block, comment, element, .. }) => {
+            Ok(Target::Doc { doc, block, .. }) => {
                 // By id, which is unique across the top-level folders (W14).
                 if !self.entries.iter().any(|e| e.id == doc && e.meta.folder.is_none()) { return missing(self, tr("找不到这篇文档：它可能已被移走或删除，或者所在的文件夹不在侧栏里", "Document not found: it may have been moved or deleted, or its folder isn't in the sidebar"), cx) }
                 if !self.try_open(&doc, window, cx) { return }
-                // 评论's 复制链接: the thread picked in the pane, or 历史评论 opened on a solved one
-                if let Some(c) = comment {
-                    let found = self.editor.clone().is_some_and(|ed| ed.update(cx, |e, cx| e.show_comment_link(&c, cx)));
-                    if !found { missing(self, tr("已打开文档，但找不到那条评论：它可能已被删除", "Opened the document, but the comment wasn't found: it may have been deleted"), cx) }
-                    return;
-                }
-                // an element of one of its boards (`board::element_link`)
-                if let Some(element) = element {
-                    let found = self.editor.clone().is_some_and(|ed| ed.update(cx, |e, cx| e.show_board_element(block.as_deref(), &element, window, cx)));
-                    if !found { missing(self, tr("已打开文档，但找不到链接的对象：它可能已被删除", "Opened the document, but the linked object wasn't found: it may have been deleted"), cx) }
-                    return;
-                }
                 let Some(block) = block else { return };
                 let found = self.editor.clone().and_then(|ed| ed.update(cx, |e, cx| {
                     let id = fdl_core::block_ref::locate(&e.core.doc, &block)?;
@@ -153,13 +105,6 @@ impl Workspace {
                 self.open_folder(&id, window, cx);
             }
             Ok(Target::Trash) => self.show_view(crate::app::View::Trash, cx),
-            // A connection link (a QR code scanned): Settings › Sync asks before connecting.
-            Ok(Target::Sync { connect }) => {
-                if let Some(link) = connect { crate::cloud::Cloud::offer(&link, cx) }
-                // A phone signed out asks on its sign-in screen; signed in (or on a computer), on 设置 › 同步.
-                let signed_in = matches!(crate::cloud::Cloud::status(cx).account, fdl_core::remote::cloud::status::AccountState::SignedIn { .. });
-                if !crate::cloud::sync_first() || signed_in { self.open_settings(crate::settings::Page::Sync, cx) }
-            }
             // The system brought the app forward to hand it over: that was all.
             Ok(Target::App) => {}
         }
@@ -213,7 +158,7 @@ impl Workspace {
 
 }
 
-/// A `quietmd://` link (`fdl_core::app_url`), as the system hands it over.
+/// A `inkfold://` link (`fdl_core::app_url`), as the system hands it over.
 fn is_link(s: &str) -> bool { s.get(..fdl_core::app_url::SCHEME.len() + 3).is_some_and(|p| p.eq_ignore_ascii_case(&format!("{}://", fdl_core::app_url::SCHEME))) }
 
 /// Opening it would run something (an app, a script, an installer): a link
@@ -233,7 +178,7 @@ pub(crate) fn runs_program(p: &std::path::Path) -> bool {
 }
 
 /// Files the system asked us to open (Finder's Open With, a double-click,
-/// the command line), and `quietmd://` links (`quiet open`), waiting for a main window.
+/// the command line), and `inkfold://` links (`quiet open`), waiting for a main window.
 #[derive(Clone, Default)]
 pub struct Incoming(std::rc::Rc<std::cell::RefCell<(Vec<PathBuf>, Vec<String>)>>);
 
@@ -250,7 +195,7 @@ impl Incoming {
     fn push_args(&self, args: Vec<String>) {
         let (links, paths): (Vec<String>, Vec<String>) = args.into_iter().partition(|a| is_link(a) || a.starts_with("file://"));
         self.push_urls(links);
-        self.0.borrow_mut().0.extend(paths.into_iter().map(PathBuf::from).filter(|p| (is_markdown_path(p) && p.fs_is_file()) || p.fs_is_dir()));
+        self.0.borrow_mut().0.extend(paths.into_iter().map(PathBuf::from).filter(|p| (opens_here(p) && p.fs_is_file()) || p.fs_is_dir()));
     }
 
     /// What a copy running opens instead (`single_instance`): the files, by full paths (its
@@ -356,10 +301,8 @@ fn show_opened(id: String, here: AnyWindowHandle, cx: &mut App) {
 
 thread_local! { static DELIVERING: std::cell::RefCell<Option<Incoming>> = const { std::cell::RefCell::new(None) }; }
 
-/// `file://` and `quietmd://` links handed over as the system hands them (`on_open_urls`): a
+/// `file://` and `inkfold://` links handed over as the system hands them (`on_open_urls`): a
 /// script's `openfile`.
-#[cfg(feature = "devtools")]
-pub(crate) fn hand_over(urls: Vec<String>) { DELIVERING.with(|d| if let Some(i) = &*d.borrow() { i.push_urls(urls) }) }
 
 /// Wakes `Incoming::deliver` when files or links arrive (from any thread).
 static ARRIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

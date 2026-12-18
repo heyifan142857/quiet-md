@@ -352,7 +352,7 @@ mod tests {
         let root = fdl_core::vfs::TestDir::new("quiet-watch");
         std::fs::create_dir_all(root.join("top/.quiet")).unwrap();
         let mut w = Watch::default();
-        let targets = |top: &str| vec![Target { path: root.join(top), deep: true }, Target { path: root.join(top).join(".quiet"), deep: false }];
+        let targets = |top: &str| vec![Target { path: root.join(top), deep: true }, Target { path: root.join(top).join(".inkfold"), deep: false }];
         w.follow(targets("top"));
         drop_under(&root.join("top"));
         assert!(w.held.borrow().os.is_none());

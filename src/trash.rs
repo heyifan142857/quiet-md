@@ -465,12 +465,10 @@ impl Workspace {
             Confirm::Purge(id) => self.purge_doc(&id, cx),
             Confirm::EmptyTrash => self.empty_trash(cx),
             Confirm::EmptyTrashOf(key, _, _) => self.empty_trash_of(&key, cx),
-            Confirm::Space(a) => a.run(cx),
             Confirm::HistoryOff => self.set_keeps_history(false, window, cx),
             Confirm::RunFile(path) => self.run_file(&path, cx),
             Confirm::OpenApp { url, scheme, always } => self.allow_app_link(&url, &scheme, always, cx),
             Confirm::ClearHistory(..) => self.clear_history(cx),
-            Confirm::Rollback(v) => crate::update::rollback(v, cx),
             #[cfg(not(target_family = "wasm"))]
             Confirm::RestoreFolder => self.restore_folder(window, cx),
             #[cfg(target_family = "wasm")]
@@ -487,12 +485,7 @@ impl Workspace {
             Confirm::SaveFailed => self.resolve_save_failed(true, window, cx),
             Confirm::Migrate(_) => self.migrate_library(window, cx),
             Confirm::RemoveFolder(key, _) => self.remove_folder(&key, window, cx),
-            Confirm::RemoveFromCloud(key, _) => self.remove_from_cloud(&key, cx),
-            Confirm::ClearBrowser(_) => crate::cloud::Cloud::sign_in(cx),
-            Confirm::DeleteAccount(_) => crate::cloud::Cloud::delete_account(cx),
-            Confirm::RotateKey => crate::cloud::Cloud::rotate_key(cx),
             Confirm::Import { what, target } => self.import_dropped(what, target, window, cx),
-            Confirm::Convert { id, markdown, .. } => self.convert_doc(&id, markdown, window, cx),
             Confirm::AddFolder(ask) => self.add_asked_folder(ask, window, cx),
             Confirm::NewFolder(f) => { let name = f.read(cx).text.clone(); self.make_top_folder(&name) }
             Confirm::LibraryFailed { .. } => self.pick_library(window, cx),
@@ -602,32 +595,22 @@ impl Workspace {
                 crate::settings::tr("清空", "Empty"),
                 true,
             ),
-            Confirm::Space(a) => { let (t, b, ok, danger) = a.text(); (t, b, ok, danger) }
             Confirm::HistoryOff => (
                 // a phone is no computer
                 if cfg!(mobile) { crate::settings::tr("不再在这台设备上保存历史版本？", "Stop keeping versions on this device?") } else { crate::settings::tr("不再保存本机历史版本？", "Stop keeping versions on this computer?") }.to_string(),
-                if cfg!(mobile) { crate::settings::tr("以后改文档时，这台设备不再记录旧版本。已经保存的版本会留着，可以在这里手动清除。云同步的历史版本照常保存，不受影响。",
-                    "From now on, this device won't keep earlier versions of your documents. The versions already kept stay, and you can clear them here. Cloud sync keeps its own history as before.") }
-                else { crate::settings::tr("以后改文档时，这台电脑不再记录旧版本。已经保存的版本会留着，可以在这里手动清除。云同步的历史版本照常保存，不受影响。",
-                    "From now on, this computer won't keep earlier versions of your documents. The versions already kept stay, and you can clear them here. Cloud sync keeps its own history as before.") }.to_string(),
+                if cfg!(mobile) { crate::settings::tr("以后改文档时，这台设备不再记录旧版本。已经保存的版本会留着，可以在这里手动清除。",
+                    "From now on, this device won't keep earlier versions of your documents. The versions already kept stay, and you can clear them here.") }
+                else { crate::settings::tr("以后改文档时，这台电脑不再记录旧版本。已经保存的版本会留着，可以在这里手动清除。",
+                    "From now on, this computer won't keep earlier versions of your documents. The versions already kept stay, and you can clear them here.") }.to_string(),
                 crate::settings::tr("不再保存", "Stop keeping"),
                 false,
             ),
             Confirm::ClearHistory(n, bytes) => (
                 if cfg!(mobile) { crate::settings::tr("清除这台设备上的历史版本？", "Clear the versions on this device?") } else { crate::settings::tr("清除本机历史版本？", "Clear the versions on this computer?") }.to_string(),
                 format!("{} {}", crate::localized_count!(*n, "{} 个版本（{}）将被删除，无法恢复。", "The {} version ({}) will be deleted. This cannot be undone.", "The {} versions ({}) will be deleted. This cannot be undone.", *n, crate::docinfo::format_size(*bytes)),
-                    crate::settings::tr("文档本身和云同步的历史版本不变。", "Your documents and the cloud's history stay.")),
+                    crate::settings::tr("文档本身不变。", "Your documents stay.")),
                 crate::settings::tr("清除", "Clear"),
                 true,
-            ),
-            Confirm::Rollback(v) => (
-                crate::localized_format!("回滚到 Quiet {}？", "Roll back to Quiet {}?", v),
-                format!("{} {} {}",
-                    crate::localized_format!("Quiet 会下载 {} 并重启进入这个版本，打开的文档会先保存。", "Quiet downloads {}, saves your open documents and restarts into it.", v),
-                    crate::settings::tr("文档、文件夹和设置都不会丢；这个版本之后才有的功能用不了，用它们记下的内容会留着。", "Your documents, folders and settings stay. Features added after it won't be there, but what you made with them stays."),
-                    crate::settings::tr("自动检查更新会关闭，免得马上又升回来；想再更新时，到「设置 › 关于」打开它。", "Automatic updates are turned off so it doesn't update straight back. To update again, turn them on in Settings › About.")),
-                crate::settings::tr("回滚并重启", "Roll back and restart"),
-                false,
             ),
             Confirm::RestoreFolder => (
                 crate::settings::tr("恢复到此版本？", "Restore this version?").to_string(),
@@ -638,7 +621,7 @@ impl Workspace {
             Confirm::Purge(_) => (crate::settings::text("确认彻底删除？").to_string(), crate::settings::text("彻底删除后，该页面及其子页面将无法恢复").to_string(), crate::settings::text("删除"), true),
             Confirm::RemoveUnused(_, files) => (
                 crate::settings::text("清理未使用资源").to_string(),
-                crate::localized_format!("{} 个文件（{}）将移到文档库的 .quiet/removed-assets 文件夹，{} 天后自动删除；在此之前可以从那里拖回 .assets。", "{} files ({}) will be moved to .quiet/removed-assets in the library and deleted after {} days; until then they can be dragged back to .assets.",
+                crate::localized_format!("{} 个文件（{}）将移到文档库的 .inkfold/removed-assets 文件夹，{} 天后自动删除；在此之前可以从那里拖回 .assets。", "{} files ({}) will be moved to .inkfold/removed-assets in the library and deleted after {} days; until then they can be dragged back to .assets.",
                     files.len(), crate::docinfo::format_size(files.iter().map(|(_, n)| n).sum()), crate::store::TRASH_DAYS),
                 crate::settings::text("移出"),
                 true,
@@ -662,21 +645,21 @@ impl Workspace {
                 (
                     crate::settings::tr("把文档库改为真实文件夹？", "Move the library to real folders?").to_string(),
                     why + if cfg!(target_os = "macos") { crate::settings::tr(
-                        "改完后，在访达里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Quiet 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .quiet 文件夹里保留 30 天。",
-                        "Afterwards, Finder shows the same folders and files as the sidebar, each file named by its title. Older versions of Quiet on other computers can't open the moved library, so update them first. The old files are kept in the library's .quiet folder for 30 days.") }
+                        "改完后，在访达里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Inkfold 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .inkfold 文件夹里保留 30 天。",
+                        "Afterwards, Finder shows the same folders and files as the sidebar, each file named by its title. Older versions of Inkfold on other computers can't open the moved library, so update them first. The old files are kept in the library's .inkfold folder for 30 days.") }
                     else if cfg!(target_os = "windows") { crate::settings::tr(
-                        "改完后，在文件资源管理器里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Quiet 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .quiet 文件夹里保留 30 天。",
-                        "Afterwards, File Explorer shows the same folders and files as the sidebar, each file named by its title. Older versions of Quiet on other computers can't open the moved library, so update them first. The old files are kept in the library's .quiet folder for 30 days.") }
+                        "改完后，在文件资源管理器里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Inkfold 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .inkfold 文件夹里保留 30 天。",
+                        "Afterwards, File Explorer shows the same folders and files as the sidebar, each file named by its title. Older versions of Inkfold on other computers can't open the moved library, so update them first. The old files are kept in the library's .inkfold folder for 30 days.") }
                     else { crate::settings::tr(
-                        "改完后，在文件管理器里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Quiet 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .quiet 文件夹里保留 30 天。",
-                        "Afterwards, your file manager shows the same folders and files as the sidebar, each file named by its title. Older versions of Quiet on other computers can't open the moved library, so update them first. The old files are kept in the library's .quiet folder for 30 days.") },
+                        "改完后，在文件管理器里看到的文件夹和文件就是侧栏里的样子，文件以标题命名。别的电脑上的旧版 Inkfold 打不开改过的文档库，请先把它们更新到最新版本。原来的文件会在文档库的 .inkfold 文件夹里保留 30 天。",
+                        "Afterwards, your file manager shows the same folders and files as the sidebar, each file named by its title. Older versions of Inkfold on other computers can't open the moved library, so update them first. The old files are kept in the library's .inkfold folder for 30 days.") },
                     crate::settings::tr("改用文件夹", "Move"),
                     false,
                 )
             }
-            Confirm::RemoveFolder(_, name) if crate::cloud::sync_first() => (
+            Confirm::RemoveFolder(_, name) if false => (
                 crate::localized_format!("移除「{}」？", "Remove “{}”?", name),
-                crate::settings::tr("它会从列表里去掉，文件不会删除，仍可以在「文件」App 的「我的 iPhone › Quiet」里找到。", "It leaves the list; nothing is deleted, and its files stay in the Files app under On My iPhone › Quiet.").to_string(),
+                crate::settings::tr("它会从列表里去掉，文件不会删除，仍可以在「文件」App 的「我的 iPhone › Inkfold」里找到。", "It leaves the list; nothing is deleted, and its files stay in the Files app under On My iPhone › Inkfold.").to_string(),
                 crate::settings::tr("移除", "Remove"),
                 false,
             ),
@@ -684,59 +667,6 @@ impl Workspace {
                 crate::localized_format!("从侧栏移除「{}」？", "Remove “{}” from the sidebar?", name),
                 crate::settings::tr("只是从侧栏去掉，文件夹里的文件不会删除。以后重新打开这个文件夹，置顶、历史版本和回收站都还在。", "It only leaves the sidebar; nothing in the folder is deleted. Open the folder again later and its pins, history and Trash are still there.").to_string(),
                 crate::settings::tr("移除", "Remove"),
-                false,
-            ),
-            Confirm::RemoveFromCloud(_, name) if crate::cloud::web_client() => (
-                crate::localized_format!("从云端删除「{}」？", "Remove “{}” from the cloud?", name),
-                crate::settings::tr("云端的这个文件夹会删除，所有设备都不再同步它，这个浏览器里的副本也会移除；其他设备上已有的文件会保留。30 天内可以在 设置 › 同步 里找回。", "The folder is removed from the cloud and stops syncing on all your devices; the copy in this browser goes too, and files already on your other devices stay. You can restore it in Settings › Sync for 30 days.").to_string(),
-                crate::settings::tr("从云端删除", "Remove from Cloud"),
-                true,
-            ),
-            Confirm::RemoveFromCloud(_, name) if crate::cloud::sync_first() => (
-                crate::localized_format!("从云端删除「{}」？", "Remove “{}” from the cloud?", name),
-                crate::settings::tr("云端的这个文件夹会删除，所有设备都不再同步它，这台设备上的副本也会移除；其他设备上已有的文件会保留。30 天内可以在 设置 › 同步 里找回。", "The folder is removed from the cloud and stops syncing on all your devices; the copy on this device goes too, and files already on your other devices stay. You can restore it in Settings › Sync for 30 days.").to_string(),
-                crate::settings::tr("从云端删除", "Remove from Cloud"),
-                true,
-            ),
-            Confirm::RemoveFromCloud(_, name) => (
-                crate::localized_format!("从云端删除「{}」？", "Remove “{}” from the cloud?", name),
-                crate::settings::tr("云端的这个文件夹会删除，别的电脑不再收到它的改动；这台电脑上的文件都会保留。30 天内可以在 设置 › 同步 里找回。", "The folder is removed from the cloud and your other computers stop getting its changes; the files on this computer stay. You can restore it in Settings › Sync for 30 days.").to_string(),
-                crate::settings::tr("从云端删除", "Remove from Cloud"),
-                true,
-            ),
-            Confirm::ClearBrowser(files) => {
-                let names = files.iter().take(3).cloned().collect::<Vec<_>>().join(crate::settings::tr("、", ", "));
-                let which = if files.len() > 3 { crate::localized_format!("{} 等 {} 个文件", "{} and others, {} files in all", names, files.len()) } else { names };
-                (
-                    crate::settings::tr("登录已失效", "You’ve been signed out").to_string(),
-                    crate::localized_format!("这个浏览器里有改动还没上传到云端：{}。重新登录会接着上传；也可以先下载这些文件，再清除这个浏览器里的副本。", "Some changes in this browser haven’t reached the cloud: {}. Sign in again to upload them, or download these files and then clear this browser’s copies.", which),
-                    crate::settings::tr("重新登录", "Sign in again"),
-                    false,
-                )
-            }
-            Confirm::DeleteAccount(email) if crate::cloud::sync_first() => (
-                crate::settings::tr("注销账号？", "Delete your account?").to_string(),
-                crate::localized_format!("{} 的账号和云端的所有文件夹、历史版本会立即删除，无法找回；用 Apple 登录的，也会解除对 Quiet 的授权。这台设备上的文件仍在「文件」App 里。", "The account {} and every folder and version in the cloud are deleted right away and can’t be restored; if you signed in with Apple, Quiet’s access is revoked too. Files on this device stay in the Files app.", email),
-                crate::settings::tr("注销账号", "Delete Account"),
-                true,
-            ),
-            Confirm::DeleteAccount(email) => (
-                crate::settings::tr("注销账号？", "Delete your account?").to_string(),
-                crate::localized_format!("{} 的账号和云端的所有文件夹、历史版本会立即删除，无法找回。这台电脑上的文件夹和文件都会保留。", "The account {} and every folder and version in the cloud are deleted right away and can’t be restored. Folders and files on this computer stay.", email),
-                crate::settings::tr("注销账号", "Delete Account"),
-                true,
-            ),
-            Confirm::RotateKey => (
-                crate::settings::tr("更换服务器密钥？", "Change the server key?").to_string(),
-                crate::settings::tr("旧的连接链接会立即失效，已经连接的设备不受影响。新的链接只显示一次。", "The old connection link stops working at once; devices already connected stay connected. The new link is shown only once.").to_string(),
-                crate::settings::tr("更换密钥", "Change Key"),
-                false,
-            ),
-            Confirm::Convert { markdown, losses, .. } => (
-                if *markdown { crate::settings::tr("转换为 Markdown？", "Convert to Markdown?") } else { crate::settings::tr("转换为 Quiet 文档？", "Convert to a Quiet document?") }.to_string(),
-                crate::localized_format!("转换后会丢失：{}。原文件会移到回收站，可以从那里恢复。", "Converting drops {}. The original file goes to the Trash, where you can restore it.",
-                    losses.iter().map(|l| crate::docmenu::loss_label(*l)).collect::<Vec<_>>().join(crate::settings::tr("、", ", "))),
-                crate::settings::tr("转换", "Convert"),
                 false,
             ),
             Confirm::Import { what, target } => {
@@ -757,25 +687,24 @@ impl Workspace {
                 let why = crate::localized_format!("这个文件夹里有 {} 多个文件。", "This folder holds more than {} files. ", crate::loading::grouped(fdl_core::shown::SURVEY_LIMIT));
                 (
                     crate::localized_format!("添加「{}」？", "Add “{}”?", name),
-                    why + crate::settings::tr("Quiet 只显示其中的 Markdown 文件和 Quiet 文档，不进入依赖、构建产物和 .gitignore 忽略的文件夹；添加后，文件夹里会多一个隐藏的 .quiet 文件夹。",
-                        "Quiet shows only its Markdown files and Quiet documents, and skips dependencies, build output and what .gitignore leaves out. Adding it puts a hidden .quiet folder inside."),
+                    why + crate::settings::tr("Inkfold 只显示其中的 Markdown 文件，不进入依赖、构建产物和 .gitignore 忽略的文件夹；添加后，文件夹里会多一个隐藏的 .inkfold 文件夹。",
+                        "Inkfold shows only its Markdown files, and skips dependencies, build output and what .gitignore leaves out. Adding it puts a hidden .inkfold folder inside."),
                     crate::settings::tr("添加", "Add"),
                     false,
                 )
             }
             Confirm::NewFolder(_) => (
                 crate::settings::tr("新建文件夹", "New Folder").to_string(),
-                if matches!(crate::cloud::Cloud::status(cx).account, fdl_core::remote::cloud::status::AccountState::SignedIn { .. }) { crate::settings::tr("文件夹在云端，登录这个账号的设备都会同步它。", "The folder is in the cloud; every device signed in to this account syncs it.") }
-                else { crate::settings::tr("文件夹只保存在这个浏览器里。", "The folder is kept in this browser only.") }.to_string(),
+                String::new(),
                 crate::settings::text("新建"),
                 false,
             ),
             Confirm::LibraryFailed { at, why, denied } => (
                 crate::settings::tr("无法创建文档库", "Couldn't create your library").to_string(),
-                crate::localized_format!("Quiet 无法在 {} 创建文件夹（{}）。", "Quiet couldn't create a folder at {} ({}). ", at.display(), why)
+                crate::localized_format!("Inkfold 无法在 {} 创建文件夹（{}）。", "Inkfold couldn't create a folder at {} ({}). ", at.display(), why)
                     + if *denied && cfg!(target_os = "windows") { crate::settings::tr(
-                        "Windows 拒绝了写入，常见原因是 Windows 安全中心的「受控文件夹访问」（病毒和威胁防护 › 勒索软件防护）或杀毒软件。可以在那里允许 Quiet 后重新打开它，或者把文档库放到别的位置。",
-                        "Windows refused the write. This is usually Controlled folder access (Windows Security › Virus & threat protection › Ransomware protection) or an antivirus. Allow Quiet there and open it again, or keep your library somewhere else.") }
+                        "Windows 拒绝了写入，常见原因是 Windows 安全中心的「受控文件夹访问」（病毒和威胁防护 › 勒索软件防护）或杀毒软件。可以在那里允许 Inkfold 后重新打开它，或者把文档库放到别的位置。",
+                        "Windows refused the write. This is usually Controlled folder access (Windows Security › Virus & threat protection › Ransomware protection) or an antivirus. Allow Inkfold there and open it again, or keep your library somewhere else.") }
                     else if *denied { crate::settings::tr("没有写入权限。可以把文档库放到别的位置。", "There's no permission to write there. You can keep your library somewhere else.") }
                     else { crate::settings::tr("可以把文档库放到别的位置。", "You can keep your library somewhere else.") },
                 crate::settings::tr("选择其他位置…", "Choose Another Location…"),
@@ -823,7 +752,7 @@ impl Workspace {
             .on_action(cx.listener(move |w, _: &ConfirmOk, window, cx| if crate::design::focus::on_button(window) { cx.propagate() } else if danger { w.dismiss_confirm(cx) } else { w.confirm_ok(window, cx) }))
             .on_action(cx.listener(|w, _: &ConfirmCancel, _, cx| w.dismiss_confirm(cx)))
             .w(px({
-                let w: f32 = if matches!(c, Confirm::SaveFailed | Confirm::Migrate(_) | Confirm::ClearBrowser(_) | Confirm::LibraryFailed { .. }) { 520. } else { 400. };
+                let w: f32 = if matches!(c, Confirm::SaveFailed | Confirm::Migrate(_) | Confirm::LibraryFailed { .. }) { 520. } else { 400. };
                 // A phone keeps 16pt clear on each side.
                 let vw = f32::from(window.viewport_size().width);
                 if theme::compact(vw) { w.min(vw - 32.) } else { w }
@@ -860,14 +789,6 @@ impl Workspace {
                         if matches!(w.confirm, Some(Confirm::Migrate(_))) { crate::settings::migrate_later(); }
                         w.dismiss_confirm(cx);
                     })))
-                    .when(matches!(c, Confirm::ClearBrowser(_)), |d| {
-                        d.child(Button::outline("confirm-download").label(crate::settings::tr("下载这些文件", "Download these files")).on_click(cx.listener(|_, _, _, cx| crate::cloud::Cloud::export_unsynced(cx))))
-                        .child(Button::destructive("confirm-clear").label(crate::settings::tr("清除", "Clear")).on_click(cx.listener(|w, _, _, cx| {
-                            w.confirm = None;
-                            crate::cloud::Cloud::forget_browser(cx);
-                            cx.notify();
-                        })))
-                    })
                     .when_some(match c { Confirm::RunFile(p) if crate::local_folders::can_reveal() => Some(p.clone()), _ => None }, |d, p| {
                         d.child(Button::outline("confirm-reveal").label(crate::local_folders::show_in_files()).on_click(cx.listener(move |w, _, _, cx| {
                             w.confirm = None;

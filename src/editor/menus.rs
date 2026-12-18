@@ -128,7 +128,6 @@ pub const SLASH_ITEMS: &[SlashItem] = &[
         group: 0,
         keywords: &["quote", "yinyong", "yy", "cite"],
     },
-    SlashItem { kind: SlashKind::Callout, label: "高亮块", icon: "callout", color: ORANGE, group: 0, keywords: &["callout", "gaoliangkuai", "glk", "highlight"] },
     SlashItem {
         kind: SlashKind::Divider,
         label: "分隔线",
@@ -144,29 +143,7 @@ pub const SLASH_ITEMS: &[SlashItem] = &[
         keywords: &["lianjie", "lj", "link", "url", "hyperlink"],
     },
     SlashItem { kind: SlashKind::Todo, label: "任务", icon: "todo", color: INDIGO, group: 1, keywords: &["todo", "renwu", "rw"] },
-    SlashItem { kind: SlashKind::Image, label: "图片", icon: "image", color: YELLOW, group: 1, keywords: &["image", "tupian", "tp"] },
-    SlashItem {
-        kind: SlashKind::File,
-        label: "视频或文件",
-        icon: "paperclip", color: WATHET,
-        group: 1,
-        keywords: &["视频", "文件", "附件", "shipinhuowenjian", "sphwj", "shipin", "wenjian", "fujian", "file", "video", "attachment"],
-    },
     SlashItem { kind: SlashKind::Table, label: "表格", icon: "table", color: TEAL, group: 1, keywords: &["table", "biaoge", "bg"] },
-    SlashItem {
-        kind: SlashKind::Grid,
-        label: "分栏",
-        icon: "columns-2", color: INDIGO,
-        group: 1,
-        keywords: &["column", "fenlan", "fl", "grid", "buju"],
-    },
-    SlashItem {
-        kind: SlashKind::Callout,
-        label: "高亮块",
-        icon: "callout", color: ORANGE,
-        group: 1,
-        keywords: &["callout", "gaoliangkuai", "glk", "highlight"],
-    },
     SlashItem {
         kind: SlashKind::Formula,
         label: "公式",
@@ -174,23 +151,12 @@ pub const SLASH_ITEMS: &[SlashItem] = &[
         group: 1,
         keywords: &["gongshi", "gs", "latex", "formula", "equation", "math"],
     },
-    SlashItem { kind: SlashKind::DataTable, label: "数据库", icon: "doc-table", color: TEAL, group: 1, keywords: &["数据库", "数据表", "多维表格", "shujuku", "sjk", "shujubiao", "sjb", "duoweibiaoge", "database", "bitable", "datatable", "base"] },
-    SlashItem { kind: SlashKind::Board, label: "画板", icon: "board", color: GREEN, group: 1, keywords: &["画板", "huaban", "hb", "board", "whiteboard", "excalidraw", "draw"] },
-    SlashItem { kind: SlashKind::Button, label: "按钮", icon: "button", color: BLUE, group: 1, keywords: &["按钮", "anniu", "an", "button"] },
-    SlashItem {
-        kind: SlashKind::Reminder,
-        label: "日期提醒",
-        icon: "alarm-clock", color: ORANGE,
-        group: 2,
-        keywords: &["日期提醒", "riqitixing", "rqtx", "reminder", "tixing", "date"],
-    },
-    SlashItem { kind: SlashKind::Countdown, label: "倒计时", icon: "timer", color: ORANGE, group: 3, keywords: &["倒计时", "djs", "timer", "daojishi", "countdown"] },
 ];
 
 /// What a Markdown file can hold: blocks Markdown writes back as they are
 /// (an inline equation is `$…$` there, in a paragraph and a table cell alike).
 pub fn markdown_ok(kind: SlashKind) -> bool {
-    !matches!(kind, SlashKind::File | SlashKind::Grid | SlashKind::Callout | SlashKind::Button | SlashKind::Reminder | SlashKind::Countdown | SlashKind::Board | SlashKind::DataTable)
+    !matches!(kind, SlashKind::Image | SlashKind::File | SlashKind::Grid | SlashKind::Callout | SlashKind::Button | SlashKind::Reminder | SlashKind::Countdown | SlashKind::Board | SlashKind::DataTable)
 }
 
 /// Whether a basic-group item shows in the icon grid. 文本 shows only where
@@ -232,10 +198,9 @@ pub struct TileGroup {
 
 pub const TILES: &[TileGroup] = &[
     TileGroup { title: "文本", kinds: &[SlashKind::Text, SlashKind::Heading(1), SlashKind::Heading(2), SlashKind::Heading(3), SlashKind::Heading(4), SlashKind::Heading(5)] },
-    TileGroup { title: "列表与块", kinds: &[SlashKind::Bullet, SlashKind::Ordered, SlashKind::Todo, SlashKind::Quote, SlashKind::Callout, SlashKind::Code, SlashKind::Divider] },
-    TileGroup { title: "媒体", kinds: &[SlashKind::Image, SlashKind::File, SlashKind::Link, SlashKind::Formula] },
-    TileGroup { title: "表格与画板", kinds: &[SlashKind::Table, SlashKind::Grid, SlashKind::DataTable, SlashKind::Board] },
-    TileGroup { title: "小应用", kinds: &[SlashKind::Button, SlashKind::Reminder, SlashKind::Countdown] },
+    TileGroup { title: "列表与块", kinds: &[SlashKind::Bullet, SlashKind::Ordered, SlashKind::Todo, SlashKind::Quote, SlashKind::Code, SlashKind::Divider] },
+    TileGroup { title: "行内", kinds: &[SlashKind::Link, SlashKind::Formula] },
+    TileGroup { title: "表格", kinds: &[SlashKind::Table] },
 ];
 
 /// The grey hint at a tile's right: how to type it in Markdown, else its shortcut.
@@ -481,10 +446,9 @@ mod tests {
     fn tile_columns_balance() {
         let groups: Vec<Vec<usize>> = TILES.iter().map(|g| g.kinds.iter().map(|k| item_of(*k)).collect()).collect();
         let tallest = |cols: usize| tile_columns(&groups, cols).iter().map(|r| groups[r.clone()].iter().map(|g| tile_rows(g)).sum::<usize>()).max().unwrap();
-        assert_eq!(tile_columns(&groups, 5).len(), 5);
-        assert_eq!(tallest(5), 8);
-        assert_eq!(tallest(4), 9);
-        assert_eq!(tallest(3), 13);
+        assert_eq!(tile_columns(&groups, 4).len(), 4);
+        assert_eq!(tallest(4), 7);
+        assert_eq!(tallest(3), 7);
         assert_eq!(tile_columns(&groups, 3).iter().map(|r| r.len()).sum::<usize>(), TILES.len());
         // every kind in the tiles is a menu item
         for g in TILES { for k in g.kinds { assert_eq!(SLASH_ITEMS[item_of(*k)].kind, *k) } }
@@ -498,7 +462,7 @@ mod tests {
             assert!(pinyin(it.label).is_some(), "{} has a character PINYIN lacks", it.label);
         }
         assert_eq!(pinyin("表格").as_deref(), Some("biaoge"));
-        for (q, want) in [("biao", "表格"), ("biaog", "表格"), ("fenl", "分栏"), ("daoji", "倒计时"), ("gaoliang", "高亮块"), ("shujuk", "数据库")] {
+        for (q, want) in [("biao", "表格"), ("biaog", "表格")] {
             let r = filter_slash(q);
             assert!(r.iter().any(|i| SLASH_ITEMS[*i].label == want), "{q} should find {want}");
         }
@@ -512,9 +476,9 @@ mod tests {
         let r = filter_slash("cy");
         assert!(r.iter().all(|i| SLASH_ITEMS[*i].group == 1));
         // 子页面列表 left the menu with folders (pages no longer hold pages).
-        assert_eq!(r.len(), 10);
+        assert_eq!(r.len(), SLASH_ITEMS.iter().filter(|it| it.group == 1).count());
         assert!(filter_slash("zzz").is_empty());
-        assert_eq!(SLASH_ITEMS[filter_slash("djs")[0]].label, "倒计时");
+        assert!(SLASH_ITEMS.iter().all(|it| markdown_ok(it.kind)));
         let r = filter_slash("list");
         assert_eq!(SLASH_ITEMS[r[0]].label, "有序列表");
     }

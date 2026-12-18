@@ -84,7 +84,7 @@ pub struct Touch {
 
 impl Default for Touch {
     fn default() -> Self {
-        let pinned = cfg!(feature = "devtools") && std::env::var_os("FDL_TOUCH").is_some();
+        let pinned = false;
         Touch { on: cfg!(mobile) || pinned, grab: None, block: None, menu: false, handle: None, pinned, seen: None, format: false, aa: Default::default(), tapped: false, plus: Default::default(), grip: Default::default(), from_bar: false, system: Default::default(), hushed: Default::default(), moved: Default::default() }
     }
 }
@@ -130,12 +130,12 @@ pub fn release(phase: TouchPhase, started: bool) -> Release {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Item { Cut, Copy, Paste, Select, SelectAll, Delete, Comment }
+pub enum Item { Cut, Copy, Paste, Select, SelectAll, Delete }
 
 /// What the edit menu offers over whole blocks picked out (a text block's: pictures,
 /// files and tables have bars of their own).
 pub fn block_items(read_only: bool) -> &'static [Item] {
-    if read_only { &[Item::Copy, Item::Comment] } else { &[Item::Cut, Item::Copy, Item::Comment, Item::Delete] }
+    if read_only { &[Item::Copy] } else { &[Item::Cut, Item::Copy, Item::Delete] }
 }
 
 /// What the edit menu offers: a caret has nothing to cut or copy, a
@@ -143,9 +143,9 @@ pub fn block_items(read_only: bool) -> &'static [Item] {
 pub fn items(read_only: bool, caret: bool) -> &'static [Item] {
     match (read_only, caret) {
         (true, true) => &[Item::SelectAll],
-        (true, false) => &[Item::Copy, Item::Comment, Item::SelectAll],
+        (true, false) => &[Item::Copy, Item::SelectAll],
         (false, true) => &[Item::Paste, Item::Select, Item::SelectAll],
-        (false, false) => &[Item::Cut, Item::Copy, Item::Paste, Item::Comment, Item::SelectAll],
+        (false, false) => &[Item::Cut, Item::Copy, Item::Paste, Item::SelectAll],
     }
 }
 
@@ -158,7 +158,6 @@ impl Item {
             Item::Select => crate::settings::tr("选择", "Select"),
             Item::SelectAll => crate::settings::text("全选"),
             Item::Delete => crate::settings::text("删除"),
-            Item::Comment => crate::settings::text("评论"),
         }
     }
 }
@@ -394,12 +393,6 @@ impl Editor {
             .child(format)
             .child(insert)
             .child(block)
-            // 图片 on the bar itself, used too often for the + menu (#636)
-            .child(tool("kb-image", "image").on_mouse_down(MouseButton::Left, cx.listener(|e: &mut Editor, _: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                e.touch.format = false;
-                e.pick_image(window, cx);
-            })))
             .child(tool("kb-todo", "todo").on_mouse_down(MouseButton::Left, act(Box::new(k::TurnTodo))))
             .child(tool("kb-indent", "indent-increase").on_mouse_down(MouseButton::Left, act(Box::new(k::Tab))))
             .child(tool("kb-outdent", "indent-decrease").on_mouse_down(MouseButton::Left, act(Box::new(k::ShiftTab))))
@@ -610,7 +603,6 @@ impl Editor {
             Item::Delete => window.dispatch_action(Box::new(k::Backspace), cx),
             Item::SelectAll => { window.dispatch_action(Box::new(k::SelectAll), cx); self.touch.menu = true }
             Item::Select => self.select_word(window, cx),
-            Item::Comment => self.start_comment(window, cx),
         }
         cx.notify();
     }
@@ -671,12 +663,12 @@ mod tests {
 
     #[test]
     fn the_menu_offers_what_applies() {
-        assert_eq!(items(false, false), [Item::Cut, Item::Copy, Item::Paste, Item::Comment, Item::SelectAll]);
+        assert_eq!(items(false, false), [Item::Cut, Item::Copy, Item::Paste, Item::SelectAll]);
         assert_eq!(items(false, true), [Item::Paste, Item::Select, Item::SelectAll]);
-        assert_eq!(items(true, false), [Item::Copy, Item::Comment, Item::SelectAll]);
+        assert_eq!(items(true, false), [Item::Copy, Item::SelectAll]);
         assert_eq!(items(true, true), [Item::SelectAll]);
-        assert_eq!(block_items(false), [Item::Cut, Item::Copy, Item::Comment, Item::Delete]);
-        assert_eq!(block_items(true), [Item::Copy, Item::Comment]);
+        assert_eq!(block_items(false), [Item::Cut, Item::Copy, Item::Delete]);
+        assert_eq!(block_items(true), [Item::Copy]);
     }
 
     #[test]

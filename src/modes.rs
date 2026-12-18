@@ -54,6 +54,9 @@ const MARKDOWN: &[Row] = &[
 /// Vim 编辑模式's keys (shown while it is on): (中文, English, keys); `None` separates groups.
 /// ⌃ reads as Ctrl off the Mac (`shortcuts::keys`).
 const VIM: &[Option<(&str, &str, &str)>] = &[
+    Some(("保存 / 关闭 / 保存并关闭", "Save / close / save and close", ":w / :q / :wq / :x")),
+    Some(("替换当前行 / 全文", "Replace in line / whole note", ":s/a/b/g / :%s/a/b/g")),
+    Some(("清除高亮 / 帮助", "Clear highlight / help", ":noh / :help")),
     Some(("回到普通模式", "Back to Normal mode", "Esc / ⌃[")),
     Some(("在光标前 / 行首插入", "Insert before caret / at line start", "i / I")),
     Some(("在光标后 / 行尾插入", "Append after caret / at line end", "a / A")),

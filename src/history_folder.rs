@@ -19,8 +19,8 @@ use std::sync::Arc;
 /// How many of the folder's changes the drawer lists.
 const LIMIT: usize = 200;
 
-/// The folder's own files, not the library's bookkeeping under `.quiet/` (as `quiet log` without --all).
-fn mine(p: &str) -> bool { !p.starts_with(".quiet/") }
+/// The folder's own files, not the library's bookkeeping under `.inkfold/` (as `quiet log` without --all).
+fn mine(p: &str) -> bool { !p.starts_with(".inkfold/") }
 
 impl Workspace {
     /// A top-level folder's 版本历史: the drawer, its changes read in the background.
@@ -34,7 +34,10 @@ impl Workspace {
             list_scroll: ScrollHandle::new(), cloud: vec![], cloud_from: None, past: None, authors: HashMap::new(), expanded: HashSet::new(), blocked: None, pending: None,
             folder: Some(Folder { key: key.to_string(), root: root.clone(), name, read: false, changes: vec![], selected: None, busy: false }),
         });
-        let task = crate::cloud::Cloud::folder_history(key, root, cx);
+        let task = cx.background_spawn(async move {
+            let history = fdl_core::objects::Objects::at(&root, &root.join(crate::store::INTERNAL), "", "");
+            fdl_core::history_ops::Hist::open(Box::new(history), root)
+        });
         let want = key.to_string();
         cx.spawn_in(window, async move |this, cx| {
             let past = match task.await { Ok(p) => Arc::new(p), Err(e) => { let _ = this.update(cx, |w, cx| w.folder_history_failed(&want, e.to_string(), cx)); return } };
@@ -158,26 +161,6 @@ impl Workspace {
         }).detach();
     }
 
-    /// 导出为 Git 仓库: the folder's history as a Git repository in a folder picked (named after the folder there).
-    fn export_folder_git(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((past, name)) = self.history.as_ref().and_then(|h| Some((h.past.clone()?, h.folder.as_ref()?.name.clone()))) else { return };
-        let picked = crate::devtools::take_pick();
-        let prompt = picked.is_none().then(|| cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(crate::settings::tr("导出到这里", "Export Here").into()), extensions: None }));
-        cx.spawn_in(window, async move |this, cx| {
-            let dir = match prompt { Some(p) => p.await.ok().and_then(Result::ok).flatten(), None => picked };
-            let Some(dir) = dir.and_then(|d| d.into_iter().next()) else { return };
-            let dest = dir.join(&name);
-            let _ = this.update(cx, |w, cx| w.folder_busy(true, cx));
-            let r = cx.background_executor().spawn({ let dest = dest.clone(); async move { fdl_core::git_export::export(&*past.src, &dest, &fdl_core::git_export::Options::default()) } }).await;
-            let _ = this.update(cx, |w, cx| {
-                w.folder_busy(false, cx);
-                match r {
-                    Ok(_) => w.show_toast_kind(ToastKind::Success, &crate::localized_format!("已导出到 {}", "Exported to {}", dest.display()), cx),
-                    Err(e) => w.set_history_error(e.to_string(), cx),
-                }
-            });
-        }).detach();
-    }
 
     pub(crate) fn render_folder_history(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let h = self.history.as_ref()?;
@@ -224,8 +207,6 @@ impl Workspace {
         let selected = f.changes.iter().find(|c| Some(&c.commit) == f.selected.as_ref());
         let round = selected.is_some_and(|c| c.round.is_some());
         let footer = div().flex_none().border_t_1().border_color(Theme::line_divider()).p(px(12.)).flex().items_center().gap(px(4.))
-            .when(selected.is_none(), |d| d.child(Button::outline("history-export-git").sized(ButtonSize::Tool).disabled(!ready).label(crate::settings::tr("导出为 Git 仓库", "Export as Git repository"))
-                .on_click(cx.listener(|w, _, window, cx| w.export_folder_git(window, cx)))))
             .when(selected.is_some(), |d| d
                 .child(Button::outline("history-undo").sized(ButtonSize::Tool).disabled(!ready)
                     .label(if round { crate::settings::tr("撤回这一轮", "Undo this round") } else { crate::settings::tr("撤回这次改动", "Undo this change") })

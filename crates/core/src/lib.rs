@@ -7,14 +7,11 @@
 
 pub mod app_dirs;
 pub mod app_url;
-pub mod asset_users;
 pub mod block_ref;
-pub mod board;
 pub mod changes;
 pub mod clip_html;
 pub mod comments;
 pub mod data_images;
-pub mod diagram;
 pub mod diff;
 pub mod doc_stats;
 pub mod drop_later;
@@ -28,32 +25,26 @@ pub mod find;
 pub mod git_export;
 #[cfg(not(target_family = "wasm"))]
 pub mod history_ops;
-#[cfg(not(target_family = "wasm"))]
-pub mod git_push;
 #[cfg(test)]
 mod format_fuzz_tests;
-pub mod guides;
 pub mod html_page;
 pub mod lang;
 pub mod markdown;
 pub mod merge;
 pub mod merge_file;
-#[cfg(not(target_family = "wasm"))]
-pub mod mirror;
 pub mod objects;
 pub mod model;
 pub mod natural;
 pub mod palette;
 pub mod paths;
+mod fractional_index;
 pub mod pins;
 pub mod proofing;
 pub mod props;
-pub mod provenance;
 pub mod paste;
 pub mod picture;
 pub mod remote;
 pub mod shown;
-pub mod siyuan;
 pub mod spacing;
 pub mod spell;
 pub mod store;

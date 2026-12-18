@@ -1,0 +1,62 @@
+Focus the XIM input context for IBus and send keys directly to modal editors when no text handler is registered.
+
+diff --git a/crates/gpui_linux/src/linux/x11/client.rs b/crates/gpui_linux/src/linux/x11/client.rs
+index d71364d5f52bf0b45d04c60b717e32dcf71a6de5..d2a3787ee83a0d24ffe97653718f353aa76d64ec 100644
+--- a/crates/gpui_linux/src/linux/x11/client.rs
++++ b/crates/gpui_linux/src/linux/x11/client.rs
+@@ -1527,6 +1527,12 @@ impl X11Client {
+     }
+ 
+     fn xim_handle_event(&self, event: Event) -> Option<()> {
++        // quiet.md: leave command keys with the application outside text fields.
++        if let Event::KeyPress(key) | Event::KeyRelease(key) = &event {
++            if !self.get_window(key.event)?.has_text_input() {
++                return self.handle_event(event);
++            }
++        }
+         match event {
+             Event::KeyPress(event) | Event::KeyRelease(event) => {
+                 let mut state = self.0.borrow_mut();
+diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
+index 33fac16170581abc5d8e213c015705b6f99b9187..9cab85add64affc427a835e6d8d81037aaf0c309 100644
+--- a/crates/gpui_linux/src/linux/x11/window.rs
++++ b/crates/gpui_linux/src/linux/x11/window.rs
+@@ -1244,6 +1244,16 @@ impl X11WindowStatePtr {
+         }
+     }
+ 
++    // quiet.md: a modal editor registers a text handler only while inserting.
++    pub(crate) fn has_text_input(&self) -> bool {
++        let Some(mut handler) = self.state.borrow_mut().input_handler.take() else {
++            return false;
++        };
++        let accepts = handler.query_accepts_text_input();
++        self.state.borrow_mut().input_handler = Some(handler);
++        accepts
++    }
++
+     pub fn handle_ime_commit(&self, text: String) {
+         if self.is_blocked() {
+             return;
+diff --git a/crates/gpui_linux/src/linux/x11/xim_handler.rs b/crates/gpui_linux/src/linux/x11/xim_handler.rs
+index 82b7c96312b3b0bdc95b42fd8acbd7b93acbfb06..0d7ad4630c6cda3338c9f62cc6afad880cadb33a 100644
+--- a/crates/gpui_linux/src/linux/x11/xim_handler.rs
++++ b/crates/gpui_linux/src/linux/x11/xim_handler.rs
+@@ -57,13 +57,14 @@ impl<C: Client<XEvent = xproto::KeyPressEvent>> ClientHandler<C> for XimHandler
+ 
+     fn handle_create_ic(
+         &mut self,
+-        _client: &mut C,
+-        _input_method_id: u16,
++        client: &mut C,
++        input_method_id: u16,
+         input_context_id: u16,
+     ) -> Result<(), ClientError> {
+         self.connected = true;
+         self.ic_id = input_context_id;
+-        Ok(())
++        // quiet.md: IBus only sends composition to a focused XIM context.
++        client.set_focus(input_method_id, input_context_id)
+     }
+ 
+     fn handle_commit(

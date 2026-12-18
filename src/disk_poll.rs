@@ -41,9 +41,6 @@ pub struct Changes {
 /// Every external change, once for the app, after the windows took it in. The hook for what
 /// follows a change made outside.
 pub fn on_external_change(_cx: &mut App, changes: &Changes) {
-    #[cfg(feature = "devtools")]
-    eprintln!("disk-poll: folders {:?}, open files {:?}, paths {:?}", changes.folders.iter().map(|f| (&f.key, f.wrote_here)).collect::<Vec<_>>(), changes.open_files, changes.paths.as_ref().map(Vec::len));
-    #[cfg(not(feature = "devtools"))]
     let _ = changes;
 }
 
@@ -129,8 +126,6 @@ async fn run(cx: &mut AsyncApp) {
             let seen = last_files.entry(w.entity_id()).or_default();
             if file == *seen { continue }
             let settled = cx.update(|cx| w.update(cx, |w, cx| { let _s = crate::devtools::span("refresh-external"); w.refresh_external(None, cx) }));
-            #[cfg(feature = "devtools")]
-            eprintln!("disk-poll: window {:?} looked at {:?}, settled {settled}", w.entity_id(), file.as_ref().map(|f| &f.0));
             // the same document changed (not another one opened since)
             if let (Some((p, ..)), Some((q, ..))) = (&file, &*seen) && p == q && !open_files.contains(p) { open_files.push(p.clone()); }
             *seen = if settled { file } else { None };
@@ -161,7 +156,6 @@ async fn run(cx: &mut AsyncApp) {
         }
         if settled_writes { last_writes = writes(cx); }
         // a 文件夹表 follows its pages' contents too, which change no folder's shape
-        cx.update(|cx| crate::table::follow_folders(cx, &mut paths));
         if changes.folders.is_empty() && changes.open_files.is_empty() { continue }
         changes.paths = paths.replace(vec![]);
         cx.update(|cx| on_external_change(cx, &changes));

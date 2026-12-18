@@ -109,6 +109,7 @@ pub enum VimViewCmd {
     HalfPage { down: bool },
     /// Open built-in Find bar (`/`).
     OpenFind,
+    CommandLine,
     /// Jump to next/prev Find match (`n` / `N`).
     FindNext(bool),
     /// Request entering Flash jump mode (view collects visible ranges and calls `update_flash`).
@@ -921,6 +922,7 @@ impl VimState {
                 let changed = self.replay_last_change(core, count);
                 VimOutcome::stay(changed)
             }
+            ':' => { self.clear_pending(); VimOutcome::cmd(VimViewCmd::CommandLine) }
             '/' => {
                 self.clear_pending();
                 VimOutcome::cmd(VimViewCmd::OpenFind)

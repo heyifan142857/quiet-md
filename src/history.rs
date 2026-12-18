@@ -112,7 +112,7 @@ pub struct VersionRename {
 /// Whether a top-level folder's menus offer 版本历史 (`history_folder`): the desktop, for a folder that
 /// syncs (its history is the cloud's until the folder keeps its own, history-and-sync.md §5).
 pub(crate) fn folder_history_offered(key: &str, cx: &App) -> bool {
-    UNDO && cx.has_global::<crate::cloud::Cloud>() && crate::cloud::Cloud::folder(key, cx).is_some()
+    let _ = (key, cx); false
 }
 
 impl Workspace {
@@ -204,7 +204,6 @@ impl Workspace {
             folder: None,
             pending: None,
         });
-        self.read_cloud_versions(id, window, cx);
         self.doc_menu = false;
         self.doc_sub = None;
         self.mark_history_drawer(true, cx);
@@ -223,7 +222,6 @@ impl Workspace {
     pub fn preview_version(&mut self, name: &str, window: &mut Window, cx: &mut Context<Self>) {
         let _ = window;
         let Some(h) = self.history.as_ref() else { return };
-        if let Some(commit) = cloud_commit(name) { return self.preview_cloud(commit.to_string(), window, cx) }
         let id = h.id.clone();
         let marks_on = h.marks;
         let Some(index) = h.versions.iter().position(|v| v.name == name) else { return };
@@ -248,7 +246,6 @@ impl Workspace {
         }
         if let Some(ed) = &self.editor {
             ed.update(cx, |e, cx| {
-                if e.table_file { e.reset_tables(); }
                 e.receive_document(&Core::new(doc), cx);
                 e.set_read_only(true, cx);
                 e.set_preview(true, cx);
@@ -272,7 +269,6 @@ impl Workspace {
         let Some(p) = self.preview.take() else { return };
         if let Some(ed) = &self.editor {
             ed.update(cx, |e, cx| {
-                if e.table_file { e.reset_tables(); }
                 e.receive_document(&p.core, cx);
                 e.diff_marks = None;
                 e.set_preview(false, cx);
@@ -383,7 +379,6 @@ impl Workspace {
         }
     }
 
-    fn is_table(&self, id: &str) -> bool { self.entries.iter().any(|e| e.id == id && e.meta.kind == crate::store::DocKind::Table) }
 
     pub fn restore_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.history.as_ref().and_then(|h| h.selected.clone().map(|n| (h.id.clone(), n))) else { return };
@@ -404,10 +399,6 @@ impl Workspace {
     }
 
     fn restore_to(&mut self, id: &str, name: &str, window: &mut Window, cx: &mut Context<Self>) {
-        // a 数据库 writes as it is edited: nothing of the present may be pending when its file is replaced
-        let table = self.is_table(id);
-        // a build without 数据库 leaves its file as it is
-        if table { if let Some(ed) = self.editor.clone() { ed.update(cx, |e, cx| e.commit_tables(cx)); } crate::table::flush_all(cx); }
         let doc = match self.store.restore_version(id, name) {
             Ok(d) => d,
             Err(e) => return self.set_history_error(e.to_string(), cx),
@@ -417,7 +408,6 @@ impl Workspace {
 
     /// `doc` as `id`'s text, saved and shown.
     fn put_back(&mut self, id: &str, doc: crate::model::Document, done: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let table = self.is_table(id);
         // Leave the preview first: from here on the editor holds the live
         // document again, and `flush` must work.
         self.exit_preview(cx);
@@ -426,10 +416,6 @@ impl Workspace {
             self.show_toast_with(crate::design::Toast::new(crate::editor_ui::ToastKind::Error, crate::settings::tr("恢复失败", "Restore failed"))
                 .description(crate::settings::tr("当前版本保持原样", "The current version stays as it was")), cx);
             return;
-        }
-        if table && let Some(p) = self.store.file_path(id) { crate::table::reload(&p, cx); }
-        if let Some(ed) = &self.editor {
-            ed.update(cx, |e, cx| { if e.table_file { e.reset_tables(); } e.receive_document(&Core::new(doc), cx) });
         }
         self.unsaved = false;
         self.status = crate::app::SaveStatus::Saved;
@@ -442,22 +428,6 @@ impl Workspace {
     pub fn version_as_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, name)) = self.history.as_ref().and_then(|h| h.selected.clone().map(|n| (h.id.clone(), n))) else { return };
         let meta = self.history.as_ref().and_then(|h| h.versions.iter().find(|v| v.name == name)).map(|v| (v.label.clone(), v.ms));
-        if self.is_table(&id) {
-            let (label, ms) = meta.unwrap_or_default();
-            let tag = label.unwrap_or_else(|| match ms { 0 => String::new(), ms => hhmm(ms / 1000) });
-            let base = self.entries.iter().find(|e| e.id == id).map(|e| crate::settings::display_title(&e.title).to_string()).unwrap_or_default();
-            let title = if tag.is_empty() { base } else { crate::localized_format!("{}（{}）", "{} ({})", base, tag) };
-            match self.store.copy_table_version(&id, &name, &title) {
-                Ok(new) => {
-                    self.entries.set(self.store.list());
-                    self.sort();
-                    self.close_history(cx);
-                    self.open(&new, window, cx);
-                }
-                Err(e) => self.set_history_error(e.to_string(), cx),
-            }
-            return;
-        }
         match self.store.version_document(&id, &name) {
             Ok(mut doc) => {
                 // Name the copy after *which* snapshot it is: a bare "副本" or
@@ -767,57 +737,7 @@ pub(crate) fn change_file_row(id: impl Into<ElementId>, path: &str) -> Stateful<
 // snapshots kept here, each with the computer it came from; one previews like a snapshot, and
 // restoring writes it back as an ordinary edit (⌘Z takes it back, sync sends it on).
 impl Workspace {
-    /// Read the file's cloud versions in the background, if its folder syncs.
-    fn read_cloud_versions(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !cx.has_global::<crate::cloud::Cloud>() { return }
-        let Some(key) = self.store.top_of(id) else { return };
-        if crate::cloud::Cloud::folder(&key, cx).is_none() { return }
-        let (Some(file), Some(dir)) = (self.store.file_path(id), self.store.top_keys_dirs().into_iter().find(|(k, _)| *k == key).map(|(_, d)| d)) else { return };
-        let Some(rel) = file.strip_prefix(&dir).ok().map(|r| r.to_string_lossy().replace('\\', "/")) else { return };
-        if let Some(h) = self.history.as_mut() { h.cloud_from = Some((key.clone(), rel.clone())); }
-        let task = crate::cloud::Cloud::history(&key, &rel, cx);
-        let want = id.to_string();
-        cx.spawn_in(window, async move |this, cx| {
-            let r = task.await;
-            let _ = this.update_in(cx, |w, window, cx| {
-                let Some(h) = w.history.as_mut().filter(|h| h.id == want) else { return };
-                match r {
-                    // a version that removed the file has nothing to show
-                    Ok(list) => h.cloud = list.into_iter().filter(|v| v.sha.is_some()).collect(),
-                    Err(e) => h.error = Some(crate::localized_format!("读不到云端版本：{}", "Couldn’t read the cloud versions: {}", e)),
-                }
-                // a snapshot shown that is listed as its cloud version now: that version, as its row is
-                let merged_away = h.selected.as_deref().filter(|s| cloud_commit(s).is_none())
-                    .and_then(|s| h.versions.iter().find(|v| v.name == s && v.label.is_none()))
-                    .and_then(|v| h.cloud.iter().find(|c| same_save(v, c)));
-                let shown = h.pending.take().and_then(|c| h.cloud.iter().find(|v| v.commit == c)).or(merged_away).map(|v| v.commit.clone());
-                if let Some(commit) = shown { w.preview_cloud(commit, window, cx) }
-                cx.notify();
-            });
-        }).detach();
-        #[cfg(not(target_family = "wasm"))]
-        self.read_past(id, &key, dir, rel, window, cx);
-    }
 
-    /// The folder's history behind the cloud versions: who made each, and the rounds to undo.
-    #[cfg(not(target_family = "wasm"))]
-    fn read_past(&mut self, id: &str, key: &str, root: std::path::PathBuf, rel: String, window: &mut Window, cx: &mut Context<Self>) {
-        let task = crate::cloud::Cloud::folder_history(key, root, cx);
-        let want = id.to_string();
-        cx.spawn_in(window, async move |this, cx| {
-            let Ok(past) = task.await else { return };
-            let _ = this.update(cx, |w, cx| {
-                let Some(h) = w.history.as_mut().filter(|h| h.id == want) else { return };
-                use fdl_core::history_ops as ops;
-                h.authors = past.commits.iter().map(|c| {
-                    let round = ops::batches(c).into_iter().find(|b| b.2.iter().any(|p| p == &rel || ops::under(&rel, p))).map(|b| b.1);
-                    (c.id.clone(), (here(c, ops::who_of(c, &rel)), round))
-                }).collect();
-                h.past = Some(std::sync::Arc::new(past));
-                cx.notify();
-            });
-        }).detach();
-    }
 
     /// The page's 版本历史 with the cloud version of `commit` shown, once the cloud's list is read.
     #[cfg_attr(target_family = "wasm", allow(dead_code))]
@@ -826,48 +746,6 @@ impl Workspace {
         if let Some(h) = self.history.as_mut() { h.pending = Some(commit.to_string()) }
     }
 
-    /// A cloud version on the page, read-only, as a snapshot is shown.
-    fn preview_cloud(&mut self, commit: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some((key, rel)) = self.history.as_ref().and_then(|h| h.cloud_from.clone()) else { return };
-        let name = format!("{CLOUD}{commit}");
-        // Its contents, and the cloud version before it for the block marks (newest first, as the cloud lists them).
-        let Some((sha, older)) = self.history.as_mut().and_then(|h| {
-            h.selected = Some(name.clone()); h.error = None; h.blocked = None;
-            let i = h.cloud.iter().position(|c| c.commit == commit)?;
-            Some((h.cloud[i].sha.clone()?, h.cloud.get(i + 1).and_then(|c| c.sha.clone()).filter(|_| h.marks)))
-        }) else { return };
-        let task = crate::cloud::Cloud::version(&key, &sha, cx);
-        let before = older.map(|o| crate::cloud::Cloud::version(&key, &o, cx));
-        cx.spawn_in(window, async move |this, cx| {
-            let r = task.await;
-            let older = match before { Some(t) => t.await.ok(), None => None };
-            let _ = this.update(cx, |w, cx| {
-                if w.history.as_ref().and_then(|h| h.selected.as_deref()) != Some(name.as_str()) { return }
-                let kind = fdl_core::merge_file::Kind::of_name(&rel);
-                let doc = r.ok().and_then(|b| fdl_core::merge_file::parse_doc(&b, kind));
-                let Some(doc) = doc else { return w.set_history_error(crate::settings::tr("这个版本打不开", "This version can’t be opened").to_string(), cx) };
-                let marks: HashMap<BlockId, Change> = older.and_then(|b| fdl_core::merge_file::parse_doc(&b, kind))
-                    .map(|o| fdl_core::changes::block_changes(&o, &doc)).unwrap_or_default().into_iter().collect();
-                if w.preview.is_none() && let Some(ed) = &w.editor {
-                    let e = ed.read(cx);
-                    w.preview = Some(Preview { core: e.core.clone(), reading: e.read_only, name: name.clone() });
-                }
-                if let Some(ed) = &w.editor {
-                    ed.update(cx, |e, cx| {
-                        e.receive_document(&Core::new(doc), cx);
-                        e.set_read_only(true, cx);
-                        e.set_preview(true, cx);
-                        e.diff_marks = (!marks.is_empty()).then_some(marks);
-                        e.list.scroll_to(ListOffset { item_ix: 0, offset_in_item: px(0.) });
-                        cx.notify();
-                    });
-                }
-                if let Some(p) = w.preview.as_mut() { p.name = name.clone() }
-                cx.notify();
-            });
-        }).detach();
-        cx.notify();
-    }
 
     /// 恢复此版本 on a cloud version: back to the live page, then the version written over it as one edit.
     fn restore_cloud(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,0 +1,8 @@
+<!-- Inkfold application icon. Original project artwork. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#183632"/>
+  <path d="M34 25h42l19 19v59H34z" fill="#f7f6ef"/>
+  <path d="M76 25v19h19" fill="#8ec7af"/>
+  <path d="M46 51h18M46 64h36M46 77h24" fill="none" stroke="#183632" stroke-width="6"/>
+  <path d="M95 78v25H70z" fill="#8ec7af"/>
+</svg>

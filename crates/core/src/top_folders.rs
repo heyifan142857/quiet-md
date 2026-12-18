@@ -1,5 +1,5 @@
 //! `TopFolders`: the top-level folders the sidebar lists, all alike. Each is a library
-//! of its own (`Store`, its `.quiet/` holding its index, settings, 回收站 and
+//! of its own (`Store`, its `.inkfold/` holding its index, settings, 回收站 and
 //! history); which folders are open is this computer's, in `folders.json`.
 //! See docs/design/workspaces.md.
 
@@ -49,7 +49,7 @@ impl TopFolder {
 
 /// Why a folder could not be added. A folder inside an open top-level folder, or
 /// holding one, may be: it is a view of its own of the same files (each keeps its
-/// own `.quiet/`, and the outer one never reads the inner one's).
+/// own `.inkfold/`, and the outer one never reads the inner one's).
 #[derive(Debug, PartialEq)]
 pub enum AddError {
     /// Already open as this top-level folder.
@@ -133,7 +133,7 @@ impl TopFolders {
     /// touch this computer's list).
     pub fn list_file() -> PathBuf {
         if let Some(f) = std::env::var_os("QUIET_MD_FOLDERS") { return PathBuf::from(f); }
-        crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("quiet-md").join("folders.json")
+        crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("inkfold").join("folders.json")
     }
 
     /// Where builds before the rename kept the list (`roots.json`): read once
@@ -141,7 +141,7 @@ impl TopFolders {
     /// read it; it is also the way back). Drop the reading after 0.1.16.
     fn old_list_file() -> Option<PathBuf> {
         if std::env::var_os("QUIET_MD_FOLDERS").is_some() { return None; }
-        Some(crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("quiet-md").join("roots.json"))
+        Some(crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("inkfold").join("roots.json"))
     }
 
     /// The list in `path`, if it is there and reads.
@@ -166,7 +166,7 @@ impl TopFolders {
         if let Some(v) = WEB_LIST.lock().unwrap().clone() { return (v, true); }
         // The web client: the cloud libraries open in this browser, listed by the page. iOS
         // likewise: a phone holds only cloud folders it has opened, so nothing is made for it.
-        if web_listed() || cfg!(mobile) { return (Self::read_list(&Self::list_file()).unwrap_or_default(), false); }
+        if web_listed() || false { return (Self::read_list(&Self::list_file()).unwrap_or_default(), false); }
         if cfg!(target_family = "wasm") {
             let path = Store::default_dir();
             return (vec![TopFolderEntry { key: crate::store::library_key(&path), path, bookmark: None, added: 0 }], true);
@@ -225,7 +225,7 @@ impl TopFolders {
         let (store, error) = match store {
             Ok(mut s) => {
                 let open: Vec<&Store> = self.folders.iter().filter_map(|r| r.store.as_ref()).collect();
-                // A folder copied whole, `.quiet/` and all: a library of its own from now on.
+                // A folder copied whole, `.inkfold/` and all: a library of its own from now on.
                 let lib = s.library_id();
                 if !lib.is_empty() && open.iter().any(|o| o.library_id() == lib) && let Err(e) = s.renew_library_id() { s.warnings.push(format!("{e}")); }
                 (Some(s), None)
@@ -365,7 +365,7 @@ impl TopFolders {
         let _ = self.save();
     }
 
-    /// Off the sidebar; the folder and its `.quiet/` stay as they are.
+    /// Off the sidebar; the folder and its `.inkfold/` stay as they are.
     pub fn remove(&mut self, key: &str) -> Result<()> {
         self.folders.retain(|r| r.key != key);
         self.seen.remove(key);
@@ -492,13 +492,13 @@ impl TopFolders {
 
     /// Where the app keeps the files opened on their own while no top-level folder is open (`loose`):
     /// a library of its own beside `folders.json`, in the app's data folder.
-    pub fn loose_dir() -> PathBuf { crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("quiet-md").join(LOOSE_KEY) }
+    pub fn loose_dir() -> PathBuf { crate::app_dirs::data_local().unwrap_or_else(crate::vfs::temp_dir).join("inkfold").join(LOOSE_KEY) }
 
     /// The app's own library for files opened on their own (`loose`), opened (made) the first
     /// time; a test run's or a tool's (`fixed`) is a temporary one of its own.
     pub fn loose_store(&mut self) -> Result<&mut Store> {
         if self.loose.is_none() {
-            let dir = if self.fixed || cfg!(test) { self.loose_tmp.insert(crate::vfs::TestDir::new("quiet-md-loose")).to_path_buf() } else { Self::loose_dir() };
+            let dir = if self.fixed || cfg!(test) { self.loose_tmp.insert(crate::vfs::TestDir::new("inkfold-loose")).to_path_buf() } else { Self::loose_dir() };
             crate::vfs::create_dir_all(&dir)?;
             let store = Store::open_at_as(dir.clone(), LOOSE_KEY)?;
             self.loose = Some(TopFolder { key: LOOSE_KEY.into(), path: dir, store: Some(store), error: None });
@@ -698,7 +698,7 @@ mod tests {
         let mut tops = TopFolders { fixed: true, ..Default::default() };
         let ka = tops.add(&a).unwrap();
         let kb = tops.add(&b).unwrap();
-        assert!(under(&a, ".quiet/format.json").fs_is_file() && under(&b, ".quiet/format.json").fs_is_file(), "every top-level folder has its .quiet/");
+        assert!(under(&a, ".inkfold/format.json").fs_is_file() && under(&b, ".inkfold/format.json").fs_is_file(), "every top-level folder has its .inkfold/");
         let made = tops.store(&ka).unwrap().create_from(&doc("in a")).unwrap();
         let list = tops.list();
         assert_eq!(list.iter().find(|e| e.id == made).unwrap().top, ka);
@@ -779,7 +779,7 @@ mod tests {
         crate::vfs::rename(&a, &moved).unwrap();
         tops.lose(&ka, "gone".into());
         assert!(tops.store(&ka).is_none(), "no library left to write with");
-        // Whatever the app does meanwhile, nothing appears at the old path, not even an empty .quiet/.
+        // Whatever the app does meanwhile, nothing appears at the old path, not even an empty .inkfold/.
         let _ = tops.list();
         tops.save().unwrap();
         tops.store(&kb).unwrap().create_from(&doc("in b")).unwrap();
@@ -803,9 +803,9 @@ mod tests {
         let b = dir("copy");
         crate::vfs::copy(a.join("one.xml"), b.join("one.xml")).unwrap();
         let own = format!("meta/{}", crate::store::device().id);
-        crate::vfs::create_dir_all(b.join(".quiet").join(&own)).unwrap();
-        crate::vfs::copy(under(&a, ".quiet/format.json"), under(&b, ".quiet/format.json")).unwrap();
-        for e in crate::vfs::read_dir(a.join(".quiet").join(&own)).unwrap().flatten() { crate::vfs::copy(e.path(), b.join(".quiet").join(&own).join(e.file_name())).unwrap(); }
+        crate::vfs::create_dir_all(b.join(".inkfold").join(&own)).unwrap();
+        crate::vfs::copy(under(&a, ".inkfold/format.json"), under(&b, ".inkfold/format.json")).unwrap();
+        for e in crate::vfs::read_dir(a.join(".inkfold").join(&own)).unwrap().flatten() { crate::vfs::copy(e.path(), b.join(".inkfold").join(&own).join(e.file_name())).unwrap(); }
         let mut tops = TopFolders { fixed: true, ..Default::default() };
         tops.add(&a).unwrap();
         tops.add(&b).unwrap();
@@ -875,7 +875,7 @@ mod tests {
         let to = tops.rename(&ka, " renamed/root ").unwrap();
         assert_eq!(to.file_name().unwrap().to_str(), Some(crate::store::file_name_for("renamed/root").as_str()), "the same name rules as a document's file");
         assert_ne!(to.file_name().unwrap(), "renamed/root");
-        assert!(!a.fs_exists() && under(&to, ".quiet/format.json").fs_is_file(), "the folder itself moved");
+        assert!(!a.fs_exists() && under(&to, ".inkfold/format.json").fs_is_file(), "the folder itself moved");
         assert_eq!(tops.folder(&ka).unwrap().path, to);
         assert_eq!(tops.store(&ka).unwrap().top_dir(), to.as_path());
         let list = tops.list();
@@ -914,7 +914,7 @@ mod tests {
         // Taken over once: the next launch neither restores nor loses anything.
         let mut tops = TopFolders::open(vec![TopFolderEntry { key: key.clone(), path: a.to_path_buf(), bookmark: None, added: 0 }], true);
         assert_eq!(tops.list().len(), 2);
-        if let Some(d) = crate::app_dirs::data_local() { let _ = crate::vfs::remove_dir_all(under(&d, "quiet-md/recovery").join(&key)); }
+        if let Some(d) = crate::app_dirs::data_local() { let _ = crate::vfs::remove_dir_all(under(&d, "inkfold/recovery").join(&key)); }
     }
 
     /// A list written before the rename (`roots.json`, its `roots`) still reads.
@@ -942,7 +942,7 @@ mod tests {
         let (added, removed) = app.changed_elsewhere(&now);
         assert_eq!((added.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), removed), (vec!["from-cli"], vec![kb.clone()]));
         for e in added { app.adopt(e); }
-        assert!(app.store("from-cli").is_some() && under(&c, ".quiet/format.json").fs_is_file());
+        assert!(app.store("from-cli").is_some() && under(&c, ".inkfold/format.json").fs_is_file());
         app.fixed = true;
         app.remove(&kb).unwrap();
         // A test run's fixed list follows nothing.
@@ -964,7 +964,7 @@ mod tests {
     }
 
     /// A inside B, B inside A: both open, each a library of its own; the outer one
-    /// lists the inner one's pages and never its `.quiet/`, and what each keeps
+    /// lists the inner one's pages and never its `.inkfold/`, and what each keeps
     /// about a page (pins, 最近打开) is its own.
     #[test]
     fn nested_folders_open_side_by_side() {
@@ -984,10 +984,10 @@ mod tests {
         crate::vfs::write(within.join("w.md"), "# w\n").unwrap();
         let kw = tops.add(&within).unwrap();
         let ka = tops.add(&around).unwrap();
-        assert!(under(&inner, ".quiet/format.json").fs_is_file() && under(&outer, ".quiet/format.json").fs_is_file());
+        assert!(under(&inner, ".inkfold/format.json").fs_is_file() && under(&outer, ".inkfold/format.json").fs_is_file());
         let list = tops.list();
         let of = |k: &str| { let mut v: Vec<String> = list.iter().filter(|e| e.top == k).map(|e| e.meta.rel.clone()).collect(); v.sort(); v };
-        assert_eq!(of(&ko), ["inner", "inner/deep", "inner/deep/more.md", "inner/note.md", "top.md"], "the inner .quiet/ is not content");
+        assert_eq!(of(&ko), ["inner", "inner/deep", "inner/deep/more.md", "inner/note.md", "top.md"], "the inner .inkfold/ is not content");
         assert_eq!(of(&ki), ["deep", "deep/more.md", "note.md"]);
         assert_eq!((of(&kw), of(&ka)), (vec!["w.md".to_string()], vec!["within".to_string(), "within/w.md".to_string()]));
         let ids: HashSet<&String> = list.iter().map(|e| &e.id).collect();
@@ -1046,7 +1046,7 @@ mod tests {
         let folder = id_at(&mut tops, &ko, "inner").unwrap();
         let (a, b) = tops.pair(&ko, &ki).unwrap();
         assert_eq!(a.move_across(b, &folder, None, crate::store::Place::Before(None)).unwrap_err().to_string(), "不能移动到自身或后代文件夹中");
-        assert!(under(&o, "inner/.quiet/format.json").fs_is_file() && !under(&o, "inner/inner").fs_exists());
+        assert!(under(&o, "inner/.inkfold/format.json").fs_is_file() && !under(&o, "inner/inner").fs_exists());
         assert_eq!((rels(&mut tops, &ko), rels(&mut tops, &ki)), (before_o, before_i.clone()), "both as they were");
         // The other way: I's page to its own folder in O's view of it.
         let ni = id_at(&mut tops, &ki, "note.md").unwrap();
@@ -1182,18 +1182,10 @@ mod tests {
         assert!(e.meta.rel.starts_with("renamed") && e.meta.pinned, "{:?}", e.meta.rel);
         assert!(list.iter().find(|e| e.id == io).unwrap().meta.pinned);
         assert_eq!(list.iter().filter(|e| e.top == ki).count(), 1, "no ghost of the old name");
-        // The inner one's own folder, renamed through the outer one: it follows.
+        // A nested notebook has private metadata. Only move it from a file manager.
         let fo = id_at(&mut tops, &ko, "inner").unwrap();
-        tops.store(&ko).unwrap().rename(&fo, "moved").unwrap();
-        let list = tops.list();
-        assert_eq!(tops.folder(&ki).unwrap().path, o.join("moved"));
-        assert!(tops.store(&ki).is_some_and(|s| s.top_dir() == o.join("moved")));
-        assert!(list.iter().find(|e| e.id == ii).is_some_and(|e| e.meta.pinned && e.top == ki), "still listed, still pinned");
-        assert!(!o.join("inner").fs_exists(), "nothing written at the old path");
-        // And through the inner one: the outer one follows.
-        tops.store(&ki).unwrap().rename(&ii, "again").unwrap();
-        let list = tops.list();
-        assert!(list.iter().find(|e| e.id == io).is_some_and(|e| e.meta.rel.starts_with("moved/again") && e.meta.pinned));
+        assert!(tops.store(&ko).unwrap().rename(&fo, "moved").is_err());
+        assert_eq!(tops.folder(&ki).unwrap().path, o.join("inner"));
     }
 
     /// Renamed in the Finder: found by its inode where it turns up, the same id and pin.
@@ -1239,7 +1231,7 @@ mod tests {
     fn at<'a>(list: &'a [Entry], rel: &str) -> &'a Entry { list.iter().find(|e| e.meta.rel == rel).unwrap_or_else(|| panic!("{rel} not listed")) }
     /// This computer's table of the files' numbers, edited as `f` says (standing in for what a test cannot make happen).
     fn edit_table(o: &Path, a: &str, f: impl FnOnce(&mut crate::file_ids::FileId)) {
-        let local = o.join(".quiet").join("local");
+        let local = o.join(".inkfold").join("local");
         let dev = crate::vfs::read_dir(&local).unwrap().flatten().next().unwrap().path();
         let p = dev.join("files.json");
         let mut t: crate::file_ids::Table = serde_json::from_slice(&crate::vfs::read(&p).unwrap()).unwrap();
@@ -1248,7 +1240,7 @@ mod tests {
     }
 
     /// Renamed and moved in the Finder while the app was closed: the next start finds it by
-    /// the table in `.quiet/local/`, the same id and pin.
+    /// the table in `.inkfold/local/`, the same id and pin.
     #[test]
     fn a_rename_while_closed_keeps_what_it_had() {
         if !cfg!(any(unix, windows)) { return; }
@@ -1355,7 +1347,7 @@ mod tests {
     }
     /// What the guides and a copied folder are: folder `name` holding page `one` (pinned, in folder
     /// `夹`) and `README.md` (no device has written about it: its id is its path's hash), and a
-    /// second folder with the same files, the same `.quiet/meta/` and so the same ids, under
+    /// second folder with the same files, the same `.inkfold/meta/` and so the same ids, under
     /// library id `lib`; the first's library id is `first`.
     fn same_ids(name: &str, first: &str, lib: &str) -> (crate::vfs::TestDir, crate::vfs::TestDir) {
         let a = dir(&format!("{name}-a"));
@@ -1381,7 +1373,7 @@ mod tests {
         }
     }
     fn set_library_id(top: &Path, id: &str) {
-        let f = under(top, ".quiet/format.json");
+        let f = under(top, ".inkfold/format.json");
         let mut v: serde_json::Value = serde_json::from_slice(&crate::vfs::read(&f).unwrap()).unwrap();
         v["id"] = id.into();
         crate::vfs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();
@@ -1393,7 +1385,7 @@ mod tests {
     fn ids_by_path(list: &[Entry], key: &str) -> std::collections::BTreeMap<String, String> { list.iter().filter(|e| e.top == key).map(|e| (e.meta.rel.clone(), e.id.clone())).collect() }
 
     /// Two top-level folders handing out the same ids (the 开始指南 in two languages, a folder
-    /// copied with its `.quiet/`, two `README.md` no device wrote about): each id is in one of
+    /// copied with its `.inkfold/`, two `README.md` no device wrote about): each id is in one of
     /// them, an id finds the folder it is in, and a write through one never reaches the other.
     #[test]
     fn the_same_ids_in_two_folders_are_told_apart() {

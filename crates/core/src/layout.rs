@@ -143,10 +143,6 @@ pub(super) struct Scan {
     pub skipped: Vec<String>,
     /// Library files left out: ignored, or not ours inside (`shown::ours`).
     pub left: Vec<String>,
-    /// Of `empty`, the folders with pictures (`shown::PICTURES`) in them, at any depth, and those
-    /// directly in each (files relative to the library): a folder of pictures shows unless every
-    /// picture in it is a document's (`Store::list_with`).
-    pub pictured: Vec<(String, Vec<String>)>,
 }
 
 impl Scan {
@@ -176,11 +172,11 @@ pub(super) fn scan(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocKind, bool)
 
 /// Observe each input before reading it, so a change during the walk invalidates the next poll.
 pub(super) fn scan_observing(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocKind, bool) -> bool, observe: &mut impl FnMut(&Path)) -> Scan {
-    /// Whether something under `rel` is listed, and whether a picture is under it.
-    fn walk(root: &Path, rel: &str, rules: &mut Vec<crate::shown::Ignore>, ours: &mut dyn FnMut(&str, &Path, DocKind, bool) -> bool, out: &mut Scan, observe: &mut impl FnMut(&Path)) -> (bool, bool) {
+    /// Whether the folder contains any visible Markdown notes or empty directories.
+    fn walk(root: &Path, rel: &str, rules: &mut Vec<crate::shown::Ignore>, ours: &mut dyn FnMut(&str, &Path, DocKind, bool) -> bool, out: &mut Scan, observe: &mut impl FnMut(&Path)) -> bool {
         let dir = if rel.is_empty() { root.to_path_buf() } else { root.join(rel) };
         observe(&dir);
-        let Ok(rd) = crate::vfs::read_dir(&dir) else { out.partial = true; return (false, false) };
+        let Ok(rd) = crate::vfs::read_dir(&dir) else { out.partial = true; return false };
         let mut entries = vec![];
         for e in rd {
             let Ok(e) = e else { out.partial = true; continue };
@@ -196,7 +192,7 @@ pub(super) fn scan_observing(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocK
         let pushed = crate::shown::Ignore::read(&dir, rel, git, ignore);
         let n_rules = pushed.len();
         rules.extend(pushed);
-        let (mut shows, mut pictured, mut pics) = (false, false, vec![]);
+        let mut shows = false;
         for (name, kind) in entries {
             if let Some(real) = name.strip_prefix('.').and_then(|n| n.strip_suffix(".icloud")) {
                 // Not downloaded: taken by its name, as reading it would download it.
@@ -210,22 +206,19 @@ pub(super) fn scan_observing(root: &Path, ours: &mut dyn FnMut(&str, &Path, DocK
             if kind.fs_is_dir() {
                 if crate::shown::skips_dir(&name, base_name(rel), &names) || crate::shown::ignored(rules, &child, true) { out.skipped.push(child); continue; }
                 match walk(root, &child, rules, ours, out, observe) {
-                    (true, _) => { out.dirs.push(child); shows = true; }
-                    (false, p) => { pictured |= p; out.empty.push(child); }
+                    true => { out.dirs.push(child); shows = true; }
+                    false => out.empty.push(child),
                 }
             } else if kind.fs_is_file() && let Some((k, md)) = crate::store::DocKind::of_name(&name) && !stem_of(&name).is_empty() {
                 if crate::shown::ignored(rules, &child, false) || !ours(&child, &dir.join(&name), k, md) { out.left.push(child); }
                 else { out.docs.push(child); shows = true; }
-            } else if kind.fs_is_file() && crate::shown::is_picture(&name) && !crate::shown::ignored(rules, &child, false) { pics.push(child); }
+            }
         }
         rules.truncate(rules.len() - n_rules);
-        pictured |= !pics.is_empty();
-        // a folder with documents shows anyway: its pictures are not looked at again
-        if !shows && pictured && !rel.is_empty() { out.pictured.push((rel.to_string(), pics)); }
         // Nothing in it at all (a `.DS_Store` aside): a folder just made in the Finder, or emptied
         // there, shows as the Finder shows it (#493). One holding only files that are not notes
         // (a code checkout's `src`) stays out.
-        (shows || (!rel.is_empty() && names.iter().all(|n| n.starts_with('.') && !n.ends_with(".icloud"))), pictured)
+        shows || (!rel.is_empty() && names.iter().all(|n| n.starts_with('.') && !n.ends_with(".icloud")))
     }
     let mut out = Scan::default();
     walk(root, "", &mut vec![], ours, &mut out, observe);

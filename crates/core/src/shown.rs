@@ -11,17 +11,10 @@ use crate::store::DocKind;
 use std::path::Path;
 
 /// The files a folder lists, by extension in any case: their kind, and whether Markdown.
-pub const LIBRARY_FILES: [(&str, DocKind, bool); 10] = [
-    ("xml", DocKind::Doc, false),
+pub const LIBRARY_FILES: [(&str, DocKind, bool); 4] = [
     ("md", DocKind::Doc, true), ("markdown", DocKind::Doc, true), ("mdown", DocKind::Doc, true),
     // MDX (Mintlify, Docusaurus, Nextra docs): Markdown whose JSX and `import` lines are kept as they are.
     ("mdx", DocKind::Doc, true),
-    // An HTML page, read and never written (`html_page`, #438).
-    ("html", DocKind::Doc, false), ("htm", DocKind::Doc, false),
-    // An Obsidian Base: a folder's pages as a table, its views read and never written (`table::obsidian_base`, #498).
-    ("base", DocKind::Doc, false),
-    ("excalidraw", DocKind::Board, false),
-    ("sqlite", DocKind::Table, false),
 ];
 
 /// Attachments a document shows in place: pictures, and a PDF's first page in 预览视图
@@ -208,7 +201,7 @@ pub fn ours(path: &Path, kind: DocKind, markdown: bool) -> bool {
             while n < head.len() { match f.read(&mut head[n..]) { Ok(0) | Err(_) => break, Ok(k) => n += k } }
             docxml_head(&head[..n])
         }
-        DocKind::Table => crate::table::sqlite::is_table_file(path),
+        DocKind::Table => false,
         _ => true,
     }
 }
@@ -354,10 +347,10 @@ mod tests {
 
     #[test]
     fn the_one_list_of_extensions() {
-        assert_eq!(kind_of_name("周报.XML"), Some((DocKind::Doc, false)));
+        assert_eq!(kind_of_name("周报.XML"), None);
         assert_eq!(kind_of_name("a.Markdown"), Some((DocKind::Doc, true)));
-        assert_eq!(kind_of_name("b.excalidraw"), Some((DocKind::Board, false)));
-        assert_eq!(kind_of_name("c.sqlite"), Some((DocKind::Table, false)));
+        assert_eq!(kind_of_name("b.excalidraw"), None);
+        assert_eq!(kind_of_name("c.sqlite"), None);
         for n in ["main.rs", ".md", "x.txt", "pic.png", "noext"] { assert_eq!(kind_of_name(n), None, "{n}"); }
     }
 }

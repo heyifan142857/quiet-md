@@ -130,7 +130,6 @@ where
     item(id, icon_name, label).on_mouse_move(hover(None, cx)).on_mouse_down(MouseButton::Left, act(cx, f))
 }
 
-/// A destructive row that runs editor code.
 fn danger_act<F>(cx: &Context<Editor>, id: impl Into<ElementId>, icon_name: &str, label: impl Into<SharedString>, f: F) -> MenuItem
 where
     F: Fn(&mut Editor, &mut Window, &mut Context<Editor>) + 'static,
@@ -174,13 +173,6 @@ fn turn_items() -> impl Iterator<Item = (usize, &'static TurnItem)> {
 }
 
 impl Editor {
-    /// 删除评论, on commented words: the thread under the right-click gone (撤销 in its toast).
-    fn ctx_comment_row(&self, cx: &Context<Self>) -> Option<MenuItem> {
-        let id = self.cm.ctx_thread.clone()?;
-        Some(danger_act(cx, "ctx-del-comment", "trash-2", crate::settings::tr("删除评论", "Delete comment"), move |e, window, cx| {
-            e.delete_thread(&id, None, window, cx);
-        }))
-    }
 
     /// The right-click menu at `pos` (page coordinates).
     pub(super) fn ctx_menu(&self, pos: Point<Pixels>, kind: CtxKind, sub: Option<CtxSub>, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -204,8 +196,7 @@ impl Editor {
                     .rule()
                     .push(fire_row(cx, "ctx-link", "link", crate::settings::text("插入链接"), k::Link))
                     .push(fire_row(cx, "ctx-code", "code", crate::settings::text("行内代码"), k::InlineCode))
-                    .push(fire_row(cx, "ctx-comment", "comment", crate::settings::text("评论"), k::AddComment));
-                if let Some(r) = self.ctx_comment_row(cx) { p = p.push(r) }
+                    ;
                 p = p
                     .push(
                         danger_row("ctx-delete", "trash-2", crate::settings::text("删除"))
@@ -218,11 +209,9 @@ impl Editor {
                     p = p
                         .push(fire_row(cx, "ctx-copy", "copy", crate::settings::text("复制"), k::Copy))
                         .push(fire_row(cx, "ctx-md", "export", crate::settings::text("复制为 Markdown"), k::CopyMarkdown))
-                        // a comment is not an edit: reading mode takes it
-                        .push(fire_row(cx, "ctx-comment", "comment", crate::settings::text("评论"), k::AddComment));
+                        ;
                 }
                 p = p.push(fire_row(cx, "ctx-all", "batch", crate::settings::text("全选"), k::SelectAll));
-                if let Some(r) = self.ctx_comment_row(cx) { p = p.rule().push(r) }
             }
             CtxKind::Caret | CtxKind::Title => {
                 p = p
@@ -240,7 +229,6 @@ impl Editor {
                         .when(!self.markdown, |p| p.push(sub_row(cx, "ctx-align", "align-left", crate::settings::text("对齐"), CtxSub::Align, sub == Some(CtxSub::Align))))
                         .push(fire_row(cx, "ctx-up", "caret-up", crate::settings::text("上移块"), k::MoveBlockUp))
                         .push(fire_row(cx, "ctx-down", "caret-down", crate::settings::text("下移块"), k::MoveBlockDown));
-                    if let Some(r) = self.ctx_comment_row(cx) { p = p.rule().push(r) }
                 }
             }
             CtxKind::Cell { block, row, col } => {

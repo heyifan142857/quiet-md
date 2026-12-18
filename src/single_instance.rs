@@ -8,10 +8,10 @@
 
 /// Sent by a copy started with nothing: the running one brings its window forward (`Incoming::deliver`).
 #[cfg(any(windows, target_os = "linux"))]
-pub const SHOW: &str = "quiet:show";
+pub const SHOW: &str = "inkfold:show";
 /// Sent by a copy the system started at login (autostart) while one runs: nothing to do, only to find it there.
 #[cfg(any(windows, target_os = "linux"))]
-pub const HERE: &str = "quiet:here";
+pub const HERE: &str = "inkfold:here";
 
 /// What came from copies started later, for `Incoming::deliver`.
 #[cfg(any(windows, target_os = "linux"))]
@@ -29,7 +29,7 @@ fn decode(bytes: &[u8]) -> Vec<String> {
 fn key(user: &str, program: &str, home: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(format!("{user}\0{program}\0{home}"));
-    format!("quiet-md-{}", digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>())
+    format!("inkfold-{}", digest[..8].iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -166,7 +166,7 @@ mod tests {
     fn one_name_per_user_program_and_library() {
         let k = super::key("u", "/opt/Quiet.AppImage", "");
         assert_eq!(k, super::key("u", "/opt/Quiet.AppImage", ""));
-        assert!(k.starts_with("quiet-md-") && k.len() == 25 && k.is_ascii());
+        assert!(k.starts_with("inkfold-") && k.len() == 24 && k.is_ascii());
         assert_ne!(k, super::key("v", "/opt/Quiet.AppImage", ""));
         assert_ne!(k, super::key("u", "/opt/Other.AppImage", ""));
         assert_ne!(k, super::key("u", "/opt/Quiet.AppImage", "/tmp/lib"));

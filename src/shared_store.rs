@@ -143,13 +143,13 @@ impl SharedStore {
         top_hint(&tops, &key_path)
     }
     /// The newest library layout (`store::FORMAT`) among the top-level folders, as their
-    /// `.quiet/format.json` say: what an older release would have to read (更新日志's 回滚).
+    /// `.inkfold/format.json` say: what an older release would have to read (更新日志's 回滚).
     pub fn library_format(&self) -> u32 {
         let read = |p: &Path| fdl_core::vfs::read(p.join(crate::store::INTERNAL).join("format.json")).ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v.get("format")?.as_u64()).map(|f| f as u32);
         self.top_folders().iter().filter_map(|t| read(&t.2)).max().unwrap_or(crate::store::FORMAT)
     }
-    /// Each top-level folder against the disk: one whose folder is gone (no `.quiet/format.json`
+    /// Each top-level folder against the disk: one whose folder is gone (no `.inkfold/format.json`
     /// any more) closes and leaves the window; one gone before that is back opens again.
     /// The keys lost and found.
     pub fn check_presence(&self) -> (Vec<String>, Vec<String>) {
@@ -517,7 +517,7 @@ impl SharedStore {
     pub fn recover_later(&self, doc: &Document) -> Result<()> { self.put(None, |s, _| s.recover_later(doc)) }
     pub fn save(&mut self, id: &str, doc: &Document) -> Result<Meta> { self.on_res(id, |s| s.save(id, doc)).map(|m| self.as_row(id, m)) }
     pub fn create(&mut self) -> Result<(String, Document)> { self.put(None, |s, _| s.create()) }
-    pub fn create_from(&mut self, doc: &Document) -> Result<String> { self.put(None, |s, _| s.create_from(doc)) }
+    pub fn create_from(&mut self, doc: &Document) -> Result<String> { self.put(None, |s, _| s.create_markdown(doc, "")) }
     pub fn size_of(&self, id: &str, doc: &Document) -> u64 { self.on(id, |s| s.size_of(id, doc)).unwrap_or(0) }
     pub fn list_trash(&mut self) -> Vec<TrashEntry> {
         let mut sh = self.0.borrow_mut();
@@ -585,7 +585,6 @@ impl SharedStore {
     pub fn delete_version(&self, id: &str, name: &str) -> Result<()> { self.on_res(id, |s| s.delete_version(id, name)) }
     pub fn restore_version(&self, id: &str, name: &str) -> Result<Document> { self.on_res(id, |s| s.restore_version(id, name)) }
     pub fn save_version_now(&self, id: &str) -> Result<bool> { self.on_res(id, |s| s.save_version_now(id)) }
-    pub fn convert(&mut self, id: &str, markdown: bool) -> Result<()> { self.on_res(id, |s| s.convert(id, markdown)) }
     pub fn touch(&mut self, id: &str) -> Option<Meta> { self.on(id, |s| s.touch(id)).flatten().map(|m| self.as_row(id, m)) }
     pub fn create_folder(&mut self, title: &str, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_folder(title, parent)) }
     /// `Store::folder_at` in `parent`'s top-level folder; `parent` itself for an empty path.
@@ -696,7 +695,7 @@ impl SharedStore {
     pub fn kind(&self, id: &str) -> crate::store::DocKind { self.on(id, |s| s.kind(id)).unwrap_or_default() }
     pub fn create_markdown(&mut self, doc: &Document, front: &str) -> Result<String> { self.put(None, |s, _| s.create_markdown(doc, front)) }
     pub fn create_markdown_in(&mut self, doc: &Document, front: &str, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_markdown_in(doc, front, parent)) }
-    pub fn create_from_in(&mut self, doc: &Document, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_from_in(doc, parent)) }
+    pub fn create_from_in(&mut self, doc: &Document, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_markdown_in(doc, "", parent)) }
     /// A child page of document `id` (#357): `id` becomes its folder's 正文, in its own top-level folder.
     pub fn create_child(&mut self, id: &str, doc: &Document) -> Result<String> { self.on_res(id, |s| s.create_child(id, doc)) }
     /// A top-level folder's own row is a folder, never a 正文: it takes no child page this way.
@@ -713,20 +712,6 @@ impl SharedStore {
     pub fn templates_folder(&self, parent: Option<&str>, make: Option<&str>) -> Result<Option<String>> { self.put(parent, |s, _| s.templates_folder(make)) }
     /// 存为模板: `id` copied into its own top-level folder's templates folder.
     pub fn save_as_template(&mut self, id: &str, folder_name: &str) -> Result<String> { self.on_res(id, |s| s.save_as_template(id, folder_name)) }
-    pub fn create_board_in(&mut self, title: &str, board: &crate::whiteboard::Board, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_board_in(title, board, parent)) }
-    /// The 数据表 calls: unsupported in the web build unless the agent panel's server reads table files (`table::sqlite::available`).
-    pub fn create_table_in(&mut self, title: &str, base: &crate::table::Base, parent: Option<&str>) -> Result<String> {
-        anyhow::ensure!(fdl_core::table::sqlite::available(), "unsupported");
-        self.put(parent, |s, parent| s.create_table_in(title, base, parent))
-    }
-    pub fn copy_table_version(&mut self, src: &str, name: &str, title: &str) -> Result<String> {
-        anyhow::ensure!(fdl_core::table::sqlite::available(), "unsupported");
-        self.on_res(src, |s| s.copy_table_version(src, name, title))
-    }
-    pub fn snapshot_table(&self, id: &str, force: bool) -> Result<bool> {
-        if !fdl_core::table::sqlite::available() { return Ok(false) }
-        self.on_res(id, |s| s.snapshot_table(id, force))
-    }
     /// A Markdown file opened where it is: in the top-level folder holding it, else with the
     /// library already keeping it, else kept with the active top-level folder's 本机文件; with
     /// no top-level folder open, in the app's own library for them (#520, `TopFolders::loose`).
@@ -746,13 +731,6 @@ impl SharedStore {
     /// the app wrote there meanwhile (`disk_poll`).
     pub fn writes(&self, key: &str) -> Option<u64> { self.0.borrow_mut().tops.store(key).map(|s| s.writes()) }
     pub fn top_keys_dirs(&self) -> Vec<(String, PathBuf)> { self.0.borrow().tops.folders.iter().filter(|r| r.store.is_some()).map(|r| (r.key.clone(), r.path.clone())).collect() }
-    /// The pictures the documents of the top-level folders holding `dir` show or link to, on disk
-    /// (`Store::pictures_used`): a 瀑布流 leaves them out, as a document's.
-    pub fn pictures_used_under(&self, dir: &Path) -> std::collections::HashSet<PathBuf> {
-        let sh = self.0.borrow();
-        sh.tops.folders.iter().filter(|r| dir.starts_with(&r.path)).filter_map(|r| r.store.as_ref().map(|s| (r.path.clone(), s.pictures_used())))
-            .flat_map(|(top, used)| used.into_iter().map(move |rel| top.join(rel))).collect()
-    }
     /// Every open top-level folder, for what scans them all (unused images, wiki links).
     pub fn top_dirs(&self) -> Vec<PathBuf> { self.0.borrow().tops.folders.iter().filter(|r| r.store.is_some()).map(|r| r.path.clone()).collect() }
 }
@@ -848,15 +826,13 @@ mod tests {
     #[test]
     fn a_markdown_page_typed_into_through_both_keeps_everything() { alternate("note.md", "# Note\n\nfirst\n"); }
 
-    #[test]
-    fn a_page_typed_into_through_both_keeps_everything() { alternate("Note.xml", "<title>Note</title>\n<p>first</p>\n"); }
 
     /// Without `saved` the second library's save of the same DocxXML text finds a file it did not load:
     /// it merges the two rather than writing over it.
     #[test]
     fn without_following_the_save_the_other_merges() {
-        let (_o, mut s) = nested("Note.xml", "<title>Note</title>\n<p>first</p>\n");
-        let (outer, inner) = ids(&mut s, "Note.xml");
+        let (_o, mut s) = nested("Note.md", "first\n");
+        let (outer, inner) = ids(&mut s, "Note.md");
         let mut d = s.load_for_edit(&outer, false).unwrap();
         s.load_for_edit(&inner, false).unwrap();
         d.blocks.push(Block::new(BlockKind::Text, RichText::plain("a")));
@@ -879,7 +855,7 @@ mod tests {
         let (ka, kb) = (tops.add(&a).unwrap(), tops.add(&b).unwrap());
         // The second's library sorts first: by itself it would keep the id.
         for (top, id) in [(&a, "ffffffff-sorts-last"), (&b, "00000000-sorts-first")] {
-            let f = top.join(".quiet").join("format.json");
+            let f = top.join(".inkfold").join("format.json");
             let mut v: serde_json::Value = serde_json::from_slice(&fdl_core::vfs::read(&f).unwrap()).unwrap();
             v["id"] = id.into();
             fdl_core::vfs::write(&f, serde_json::to_vec(&v).unwrap()).unwrap();

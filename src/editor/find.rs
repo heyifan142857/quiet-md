@@ -64,7 +64,6 @@ const BTN_W: f32 = 80.;
 impl Editor {
     pub fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
         // a 数据库 in front searches its cells (it has no 替换)
-        if self.find_in_table(window, cx) { return }
         // Seed the query with a single-line selection, like the browser find bar.
         let (a, b) = self.core.ordered();
         if !self.core.in_block_mode() && a.block == b.block && a.offset < b.offset {
@@ -113,7 +112,6 @@ impl Editor {
         if self.table_file { return false; }
         if let Some((line, nth)) = on.filter(|_| !self.board_file) { return self.reveal_hit(body_hit_on(&self.core, q, line, nth), window, cx) }
         let hit = if self.board_file { None } else { first_body_hit(&self.core, q) };
-        if self.show_board_hit(q, hit.as_ref().map(|h| h.0), window, cx) { return true; }
         self.reveal_hit(hit, window, cx)
     }
 

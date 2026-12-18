@@ -201,8 +201,6 @@ impl Workspace {
         let job = write.clone();
         let task = cx.background_executor().spawn(async move {
             // Scripted runs hold the write back (`FDL_TREE_WRITE_DELAY`, ms) to act while it is on its way.
-            #[cfg(feature = "devtools")]
-            if let Some(ms) = std::env::var("FDL_TREE_WRITE_DELAY").ok().and_then(|v| v.parse().ok()) { std::thread::sleep(Duration::from_millis(ms)); }
             let journal = writer.track_file_changes();
             let at = |w: &Store| w.file_path(job.id()).or_else(|| w.folder_dir(Some(job.id())));
             let was = at(&writer);
@@ -240,8 +238,6 @@ impl Workspace {
         let (parent, before) = (self.store.real_parent(m.parent.as_deref()).map(str::to_string), self.store.real_parent(m.before.as_deref()).map(str::to_string));
         let id = m.id.clone();
         let task = cx.background_executor().spawn(async move {
-            #[cfg(feature = "devtools")]
-            if let Some(ms) = std::env::var("FDL_TREE_WRITE_DELAY").ok().and_then(|v| v.parse().ok()) { std::thread::sleep(Duration::from_millis(ms)); }
             let (mut b, mut a) = (writers.pop().unwrap(), writers.pop().unwrap());
             let journal = b.2.track_file_changes();
             let result = a.2.move_across(&mut b.2, &id, parent.as_deref(), crate::store::Place::Before(before));

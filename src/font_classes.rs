@@ -214,24 +214,18 @@ mod tests {
 
     fn read(p: &str) -> Vec<u8> {
         let b = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(p)).unwrap();
-        if p.ends_with(".zlib") { miniz_oxide::inflate::decompress_to_vec_zlib(&b).unwrap() } else { b }
+        b
     }
     fn of(p: &str, name: &str) -> Info { analyze(&read(p), 0, &[name.to_string()]).unwrap() }
 
     /// Known faces from the repository land where they belong.
     #[test]
     fn faces_are_classified_from_their_files() {
-        let cascadia = of("assets/fonts/excalidraw/CascadiaCode-Regular.ttf", "Cascadia Code");
-        assert_eq!((cascadia.class, cascadia.latin, cascadia.simplified()), (Class::Mono, true, false));
         // no PANOSE or class: monospace from its advances
         assert_eq!(of("assets/fonts/katex/KaTeX_Typewriter-Regular.ttf", "KaTeX_Typewriter").class, Class::Mono);
-        assert_eq!(of("assets/fonts/excalidraw/Nunito-Medium.ttf", "Nunito").class, Class::LatinSans);
         assert_eq!(of("assets/fonts/katex/KaTeX_Main-Regular.ttf", "KaTeX_Main").class, Class::LatinSans);
-        let x = of("assets/fonts/excalidraw/Xiaolai-Regular.ttf.zlib", "Xiaolai");
-        assert!(x.simplified() && x.trad && x.hangul && !x.symbol, "{x:?}");
-        assert_eq!(x.class, Class::Kai);
         // the name table wins over what the file says
-        assert_eq!(analyze(&read("assets/fonts/excalidraw/Nunito-Medium.ttf"), 0, &["Georgia".into()]).unwrap().class, Class::LatinSerif);
+        assert_eq!(analyze(&read("assets/fonts/katex/KaTeX_Main-Regular.ttf"), 0, &["Georgia".into()]).unwrap().class, Class::LatinSerif);
     }
 
     #[test]

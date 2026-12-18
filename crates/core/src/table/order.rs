@@ -6,7 +6,7 @@
 //! is read in (key, id) order and `repair` gives one of them another.
 
 use super::model::{RecId, Record};
-use crate::board::fractional_index as fi;
+use crate::fractional_index as fi;
 
 /// A key that `fractional_index` can work from.
 pub fn valid(k: &str) -> bool { !k.is_empty() && fi::validate_order_key(k).is_ok() }

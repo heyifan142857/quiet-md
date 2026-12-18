@@ -382,15 +382,12 @@ impl Editor {
         if self.cat_width.0 != Some(key) {
             self.cat_width = (Some(key), self.measure_catalogue(window));
         }
-        // 评论's column takes its room from the right of the page first.
-        let column = if self.comment_column() { super::comments::COLUMN } else { 0. };
-        let o = f32::from(self.pane_size().width) - column;
+        let o = f32::from(self.pane_size().width);
         // 外观 › 文档大纲 off, or 专注模式: as a document without headings, no outline and no button
         let p = crate::settings::prefs();
         let shown = !p.hide_outline && !self.focus_mode && !self.cat_entries.is_empty();
         let pinned = if crate::theme::compact(o) { self.cat_float } else { self.cat_pinned };
-        self.layout = page_layout(o, self.column_max(), shown.then_some(self.cat_width.1), pinned, p.outline_right && column == 0.);
-        self.layout.mr += column;
+        self.layout = page_layout(o, self.column_max(), shown.then_some(self.cat_width.1), pinned, p.outline_right);
     }
 
     /// The outline's width with every row whole (semibold, as the current row
@@ -558,11 +555,7 @@ impl Editor {
             CatMode::Forced => Some(self.cat_width.1.min(f32::from(pane.width) - 2. * FLOAT_X) - 4.),
             _ => None,
         };
-        // Below the cover while it is in view.
-        let top = CAT_TOP + self.core.doc.cover.as_ref().map_or(0., |_| {
-            let at = self.list.logical_scroll_top();
-            if at.item_ix == 0 { (super::cover::cover_height(window) - f32::from(at.offset_in_item)).max(0.) } else { 0. }
-        });
+        let top = CAT_TOP;
         let body = list_w.map(|w| self.catalogue_list(w, f32::from(pane.height) - top - PIN_H - 40., window, cx));
         let edge = px(if floating { FLOAT_X } else { 0. });
         Some(

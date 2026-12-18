@@ -783,22 +783,6 @@ impl Editor {
         if !self.list.viewport_bounds().contains(&p) {
             return None;
         }
-        // Reserve the middle of each side for horizontal drops; top/bottom still reorder.
-        if let [image] = ids {
-            for (&target, bounds) in self.img.boxes.borrow().iter() {
-                if !self.core.can_move_image_beside(*image, target) { continue; }
-                let edge = bounds.size.width * 0.25;
-                let central_y = p.y > bounds.top() + bounds.size.height * 0.2
-                    && p.y < bounds.bottom() - bounds.size.height * 0.2;
-                let left = p.x >= bounds.left() - px(24.) && p.x <= bounds.left() + edge;
-                let right = p.x >= bounds.right() - edge && p.x <= bounds.right() + px(24.);
-                if central_y && (left || right) {
-                    let x = if left { bounds.left() - px(4.) } else { bounds.right() + px(2.) };
-                    let line = Bounds::from_corners(point(x, bounds.top()), point(x + px(2.), bounds.bottom()));
-                    return Some(BlockDrop { target, place: DropPlace::After, side: Some(left), line, area: None });
-                }
-            }
-        }
         if !ids.is_empty() && let Some(d) = self.side_drop(p, ids) {
             return Some(d);
         }

@@ -9,19 +9,19 @@ use std::sync::{Mutex, OnceLock};
 static FILE: OnceLock<Mutex<File>> = OnceLock::new();
 static OPENED: OnceLock<PathBuf> = OnceLock::new();
 
-/// `~/Library/Logs/quiet.md` on macOS, `%LOCALAPPDATA%\quiet.md\logs` on
+/// `~/Library/Logs/inkfold` on macOS, `%LOCALAPPDATA%\inkfold\logs` on
 /// Windows; independent of where the program itself lives.
 pub fn dir() -> PathBuf {
     if let Some(d) = std::env::var_os("QUIET_MD_LOG_DIR") { return PathBuf::from(d) }
     #[cfg(target_os = "macos")]
-    let base = dirs::home_dir().map(|h| h.join("Library").join("Logs").join("quiet.md"));
+    let base = dirs::home_dir().map(|h| h.join("Library").join("Logs").join("inkfold"));
     #[cfg(not(target_os = "macos"))]
-    let base = fdl_core::app_dirs::data_local().map(|d| d.join("quiet.md").join("logs"));
-    base.unwrap_or_else(|| fdl_core::vfs::temp_dir().join("quiet.md-logs"))
+    let base = fdl_core::app_dirs::data_local().map(|d| d.join("inkfold").join("logs"));
+    base.unwrap_or_else(|| fdl_core::vfs::temp_dir().join("inkfold-logs"))
 }
 
 /// The file actually written (the temp fallback included).
-pub fn path() -> PathBuf { OPENED.get().cloned().unwrap_or_else(|| dir().join("quiet-md.log")) }
+pub fn path() -> PathBuf { OPENED.get().cloned().unwrap_or_else(|| dir().join("inkfold.log")) }
 
 /// One line from a process that does not keep the log open (the update's helper on Windows,
 /// writing while the new version has it open).
@@ -34,7 +34,7 @@ pub fn append(line: &str) {
 struct Logger;
 
 impl log::Log for Logger {
-    fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= log::Level::Warn || m.target().starts_with("quiet_md") }
+    fn enabled(&self, m: &log::Metadata) -> bool { m.level() <= log::Level::Warn || m.target().starts_with("inkfold") }
     fn log(&self, r: &log::Record) {
         // fonts::resolves asks on purpose for a family no system has; GPUI's warning of it is noise.
         if self.enabled(r.metadata()) && !(r.level() == log::Level::Warn && r.args().to_string().contains(crate::fonts::NO_SUCH_FAMILY)) { write(&format!("{} {}: {}", r.level(), r.target(), r.args())); }
@@ -48,14 +48,14 @@ impl log::Log for Logger {
 pub fn init() {
     let open = |dir: PathBuf| -> std::io::Result<File> {
         std::fs::create_dir_all(&dir)?;
-        let p = dir.join("quiet-md.log");
+        let p = dir.join("inkfold.log");
         let big = std::fs::metadata(&p).is_ok_and(|m| m.len() > 1 << 20);
-        if big { let _ = std::fs::rename(&p, dir.join("quiet-md.old.log")); }
+        if big { let _ = std::fs::rename(&p, dir.join("inkfold.old.log")); }
         let f = OpenOptions::new().create(true).append(true).open(&p)?;
         let _ = OPENED.set(p);
         Ok(f)
     };
-    if let Ok(f) = open(dir()).or_else(|_| open(fdl_core::vfs::temp_dir().join("quiet.md-logs"))) { let _ = FILE.set(Mutex::new(f)); }
+    if let Ok(f) = open(dir()).or_else(|_| open(fdl_core::vfs::temp_dir().join("inkfold-logs"))) { let _ = FILE.set(Mutex::new(f)); }
     let _ = log::set_logger(&Logger).map(|()| log::set_max_level(log::LevelFilter::Info));
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -63,9 +63,8 @@ pub fn init() {
         default(info);
     }));
     // A structured record of the same panic (and the handlers for crashes that are not panics).
-    crate::crash::install();
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-    write(&format!("start Quiet {} ({exe})", env!("CARGO_PKG_VERSION")));
+    write(&format!("start Inkfold {} ({exe})", env!("CARGO_PKG_VERSION")));
 }
 
 /// The panicking stack as raw return addresses and the binary's load address:
@@ -146,7 +145,7 @@ pub fn fatal(what: &str, err: &anyhow::Error) -> ! {
         #[link(name = "user32")]
         unsafe extern "system" { fn MessageBoxW(hwnd: *mut std::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32; }
         // MB_OK | MB_ICONERROR
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Quiet").as_ptr(), 0x10); }
+        unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("Inkfold").as_ptr(), 0x10); }
     }
     std::process::exit(1)
 }

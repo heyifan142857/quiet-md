@@ -1225,11 +1225,11 @@ mod tests {
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 mod web_font_tests {
     #[test]
-    fn guide_formulas_lay_out_in_the_web_fonts() {
+    fn formulas_lay_out_with_bundled_fonts() {
         use std::borrow::Cow;
-        let platform = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new_without_system_fonts("Inter"));
+        let platform = std::sync::Arc::new(gpui_wgpu::CosmicTextSystem::new("sans-serif"));
         let ts = gpui::WindowTextSystem::new(std::sync::Arc::new(gpui::TextSystem::new(platform)));
-        let mut fonts: Vec<Cow<'static, [u8]>> = vec![Cow::Borrowed(include_bytes!("../../web/fonts/Inter-Regular.ttf")), Cow::Borrowed(include_bytes!("../../web/fonts/JetBrainsMono-Regular.ttf"))];
+        let mut fonts: Vec<Cow<'static, [u8]>> = vec![];
         fonts.extend(crate::assets::all().filter(|(p, _)| p.starts_with("fonts/katex/") && p.ends_with(".ttf")).map(|(_, b)| Cow::Borrowed(b)));
         assert!(fonts.len() > 10, "KaTeX's fonts are bundled");
         ts.add_fonts(fonts).unwrap();

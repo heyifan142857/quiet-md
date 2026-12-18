@@ -8,3 +8,4 @@ pub(crate) mod fuzz_tests;
 pub mod json;
 pub mod table_ops;
 pub mod vim;
+pub mod ex;

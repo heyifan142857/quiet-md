@@ -6,7 +6,7 @@ use gpui::{prelude::FluentBuilder, *};
 
 /// What a 新建 row makes.
 #[derive(Clone, Copy)]
-enum Make { Doc, Markdown, Table, Board, Folder }
+enum Make { Markdown, Folder }
 
 /// The 新建 menu's submenus: 从模板新建, 导入.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -45,20 +45,7 @@ impl Workspace {
         if !self.save_before(cx, move |w, window, cx| w.create_titled(m, p.clone(), t.clone(), window, cx)) { return; }
         let file_before = self.store.track_file_changes();
         let doc = crate::model::Document { title: crate::model::RichText::plain(title), ..Default::default() };
-        let made = if parent.is_some() {
-            // In a folder: written into that folder's top-level folder at once.
-            if markdown { self.store.create_markdown_in(&doc, "", parent.as_deref()) } else { self.store.create_from_in(&doc, parent.as_deref()) }
-        } else if markdown {
-            self.store.create_markdown(&doc, "").and_then(|id| {
-                if let Some(p) = &parent { self.store.set_parent(&id, Some(p))?; }
-                Ok(id)
-            })
-        } else {
-            self.store.create_from(&doc).and_then(|id| {
-                if let Some(p) = &parent { self.store.set_parent(&id, Some(p))?; }
-                Ok(id)
-            })
-        };
+        let made = self.store.create_markdown_in(&doc, "", parent.as_deref());
         match made {
             Ok(id) => {
                 self.search_open = false;
@@ -72,54 +59,11 @@ impl Workspace {
             }
             Err(e) => self.status = crate::app::SaveStatus::Failed(crate::localized_format!("新建失败：{}", "Could not create document: {}", crate::settings::diagnostic(&e.to_string()))),
         }
-        self.set_pref(|p| p.last_new = if markdown { "markdown" } else { "doc" }.into(), cx);
         self.remember_files(file_before, crate::settings::tr(if markdown { "新建 Markdown" } else { "新建文档" }, if markdown { "New Markdown" } else { "New document" }));
         cx.notify();
     }
 
-    /// 新建 › 画板: a standalone `.excalidraw` file in `parent`, opened at once.
-    pub(crate) fn create_board(&mut self, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.create_menu = None;
-        let p = parent.clone();
-        if !self.save_before(cx, move |w, window, cx| w.create_board(p.clone(), window, cx)) { return; }
-        let file_before = self.store.track_file_changes();
-        match self.store.create_board_in(crate::settings::text("未命名画板"), &crate::whiteboard::Board::default(), parent.as_deref()) {
-            Ok(id) => {
-                self.search_open = false;
-                self.doc_info = None;
-                self.entries.set(self.store.list());
-                self.sort();
-                self.reveal_in_tree(&id);
-                self.search.update(cx, |s, cx| s.set_text("", cx));
-                self.open(&id, window, cx);
-            }
-            Err(e) => self.status = crate::app::SaveStatus::Failed(crate::localized_format!("新建失败：{}", "Could not create document: {}", crate::settings::diagnostic(&e.to_string()))),
-        }
-        self.remember_files(file_before, tr("新建画板", "New board"));
-        cx.notify();
-    }
 
-    /// 新建 › 数据库: a standalone `.sqlite` file in `parent`, opened at once.
-    pub(crate) fn create_table(&mut self, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
-        self.create_menu = None;
-        let p = parent.clone();
-        if !self.save_before(cx, move |w, window, cx| w.create_table(p.clone(), window, cx)) { return; }
-        let file_before = self.store.track_file_changes();
-        match self.store.create_table_in(crate::settings::text("未命名数据库"), &crate::table::blank_base(), parent.as_deref()) {
-            Ok(id) => {
-                self.search_open = false;
-                self.doc_info = None;
-                self.entries.set(self.store.list());
-                self.sort();
-                self.reveal_in_tree(&id);
-                self.search.update(cx, |s, cx| s.set_text("", cx));
-                self.open(&id, window, cx);
-            }
-            Err(e) => self.status = crate::app::SaveStatus::Failed(crate::localized_format!("新建失败：{}", "Could not create document: {}", crate::settings::diagnostic(&e.to_string()))),
-        }
-        self.remember_files(file_before, tr("新建数据库", "New database"));
-        cx.notify();
-    }
 
     /// The 快捷新建 type for a document made under `parent`: Markdown in a
     /// folder where it is at home (`markdown_by_default`), as Settings say otherwise.
@@ -330,11 +274,8 @@ impl Workspace {
     /// The kinds the 新建 menu makes, in order: id, illustration, label, what it makes.
     fn create_list() -> Vec<(&'static str, &'static str, &'static str, Make)> {
         vec![
-            ("create-document", "doc", tr("文档", "Document"), Make::Doc),
             ("create-markdown", "markdown", "Markdown", Make::Markdown),
             // 数据库 above 画板 (the maintainer, 2026-11-25: the more finished of the two first).
-            ("create-table", "datatable", crate::settings::text("数据库"), Make::Table),
-            ("create-board", "board", crate::settings::text("画板"), Make::Board),
             ("create-folder", "folder", tr("文件夹", "Folder"), Make::Folder),
         ]
     }
@@ -343,10 +284,7 @@ impl Workspace {
     fn make(&mut self, make: Make, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         (self.row_menu, self.create_menu) = (None, None);
         match make {
-            Make::Doc => self.create_doc(false, parent, window, cx),
             Make::Markdown => self.create_doc(true, parent, window, cx),
-            Make::Table => self.create_table(parent, window, cx),
-            Make::Board => self.create_board(parent, window, cx),
             Make::Folder => self.new_folder(parent, window, cx),
         }
     }
@@ -406,11 +344,10 @@ impl Workspace {
     /// The folder shown when no page is picked (`View::Default`): the documents folder, else the first top-level folder.
     /// iOS: the top-level folder the window opens on (there is no page above them): the one read in
     /// last, else the first that syncs, else the default folder (`default_folder`).
-    pub(crate) fn start_top(&self, cx: &App) -> Option<String> {
+    pub(crate) fn start_top(&self, _cx: &App) -> Option<String> {
         let tops = self.store.shown_tops();
-        let synced = |k: &str| cx.try_global::<crate::cloud::Cloud>().is_some_and(|_| crate::cloud::Cloud::folder(k, cx).is_some());
         let last = self.entries.iter().filter(|e| e.meta.opened > 0 && tops.iter().any(|t| t.0 == e.top)).max_by_key(|e| e.meta.opened).map(|e| e.top.clone());
-        last.or_else(|| tops.iter().find(|t| synced(&t.0)).map(|t| t.0.clone())).map(|k| crate::shared_store::top_row(&k)).or_else(|| self.default_folder())
+        last.map(|k| crate::shared_store::top_row(&k)).or_else(|| self.default_folder())
     }
 
     pub(crate) fn default_folder(&self) -> Option<String> {
@@ -425,41 +362,22 @@ impl Workspace {
         let id = self.folder_current.clone().unwrap_or_default();
         let header = self.topbar(&id, window, cx);
         // end-to-end encryption needing the person (this device waiting to be let in, a new device asking)
-        let banner = self.e2ee_banner(24., cx);
         let children = self.level_entries(Some(&id));
-        // 瀑布流 lists the pictures too; until they are read it shows nothing rather than the wrong view
-        let view = self.page_view(&id, &children, cx);
-        // a phone's page (in 批量管理 here) has no 瀑布流
-        if !self.phone(window) && view.is_none_or(|v| v == crate::masonry::PageView::Masonry) {
-            let body = self.render_masonry(&id, &children, window, cx).unwrap_or_else(|| div().flex_1().into_any_element());
-            return div().size_full().flex().flex_col().child(header).children(banner).child(body).into_any_element();
-        }
-        // 表格: the folder's pages as a 数据表, a column per property (`folder_table.rs`)
-        if !self.phone(window) && view == Some(crate::masonry::PageView::Table) {
-            let body = self.render_folder_table(&id, window, cx);
-            return div().size_full().flex().flex_col().child(header).children(banner).child(body).into_any_element();
-        }
         // the grid scrolls right up to the header: its 8 above the cards is inside the list (`render_page_grid`),
         // not a band between, where a scrolling row was cut off 8 under the header
         // a phone's 批量管理 keeps the cards its page had (`shows_grid`)
-        let grid = if self.phone(window) { self.shows_grid(window) } else { view == Some(crate::masonry::PageView::Grid) } && !children.is_empty();
-        let body = if children.is_empty() && self.first_downloading(&id, cx) {
-            // its folder still coming down (a first download): the grid's skeleton cards, not 还是空的
-            let avail = (self.pane_w(window) - 48.).max(1.);
-            let n = (((avail + 16.) / (200. + 16.)).floor() as usize).clamp(1, 6);
-            let col_w = (avail - 16. * (n - 1) as f32) / n as f32;
-            div().pt(px(8.)).px(px(24.)).child(self.skeleton_cards(n * 2, 0, n, col_w, col_w * 6. / 5., 16., window)).into_any_element()
-        } else if children.is_empty() {
+        let grid = self.shows_grid(window) && !children.is_empty();
+        let body = if children.is_empty() {
             crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty")).into_any_element()
         } else {
             let items = if grid { self.render_page_grid(&children, window, cx) } else { self.render_page_list(&children, cx) };
             self.page_keys(items, children.iter().map(|e| e.id.clone()).collect(), window, cx)
         };
-        div().size_full().flex().flex_col().child(header).children(banner).when(!grid, |d| d.child(div().h(px(8.)).flex_none())).child(body).into_any_element()
+        div().size_full().flex().flex_col().child(header).when(!grid, |d| d.child(div().h(px(8.)).flex_none())).child(body).into_any_element()
     }
 
     pub(crate) fn folder_row_menu(&self, m: crate::app::RowMenu, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let (doc, folder, rename, dup, mv, del, win, cm) = (m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone());
+        let (doc, folder, rename, dup, mv, del, win) = (m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone(), m.id.clone());
         let (tpl, pin) = (m.id.clone(), m.id.clone());
         let pinned = self.entries.iter().any(|e| e.id == m.id && e.meta.pinned);
         let row = |id: &'static str, glyph: &'static str, label: &'static str| crate::design::MenuItem::new(id).icon(glyph).label(label);
@@ -485,8 +403,6 @@ impl Workspace {
             .child(row("fr-tab", "plus", tr("在新标签页中打开", "Open in New Tab")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_in_new_tab(&id, true, window, cx) } })))
             .child(row("fr-side", "page-width", tr("在右侧打开", "Open to the Side")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_to_side(&id, window, cx) } })))
             .when(!cfg!(any(target_family = "wasm", mobile)), |d| d.child(row("fr-window", "copy", crate::settings::text("在新窗口中打开")).on_click(cx.listener(move |w, _, window, cx| w.open_in_new_window(win.clone(), window, cx)))))
-            // 所有评论 under it (comments.md 6)
-            .child(row("fr-comments", "comment", tr("查看评论", "Comments")).on_click(cx.listener(move |w, _, window, cx| w.open_comments_page(Some(cm.clone()), window, cx))))
             .child(row("fr-rename", "pen-line", tr("重命名", "Rename")).on_click(cx.listener(move |w, _, window, cx| w.start_rename(&rename, window, cx))))
             // the folder with everything in it, in the background, as a document's 创建副本 is
             .child(row("fr-copy", "copy", tr("创建副本", "Duplicate")).on_click(cx.listener(move |w, _, window, cx| w.duplicate_doc(&dup, window, cx))))

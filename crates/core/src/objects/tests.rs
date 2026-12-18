@@ -5,10 +5,10 @@ struct Dir(crate::vfs::TestDir);
 impl Dir {
     fn new(name: &str) -> Dir {
         let d = crate::vfs::TestDir::new(&format!("quiet-objects-{name}"));
-        std::fs::create_dir_all(d.join(".quiet")).unwrap();
+        std::fs::create_dir_all(d.join(".inkfold")).unwrap();
         Dir(d)
     }
-    fn store(&self, device: &str) -> Objects { Objects::at(&self.0, &self.0.join(".quiet"), device, &format!("{device}'s Mac")) }
+    fn store(&self, device: &str) -> Objects { Objects::at(&self.0, &self.0.join(".inkfold"), device, &format!("{device}'s Mac")) }
     #[allow(dead_code)]
     fn write(&self, rel: &str, s: &str) { let p = self.0.join(rel); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, s).unwrap() }
 }
@@ -33,7 +33,7 @@ fn objects_are_the_clouds_and_checked_when_read() {
     let t = encode_tree(&[Item::file("a.md", sha.clone(), 5, None)]);
     assert_eq!(o.put(Kind::Tree, &t).unwrap(), object_sha(Kind::Tree, &t));
     // A damaged copy reads as missing, not as wrong contents.
-    let p = d.0.join(".quiet/objects").join(&sha[..2]).join(&sha[2..]);
+    let p = d.0.join(".inkfold/objects").join(&sha[..2]).join(&sha[2..]);
     std::fs::write(&p, miniz_oxide::deflate::compress_to_vec_zlib(b"blob 5\0hellO", 6)).unwrap();
     assert_eq!(o.get(&sha), None);
     assert!(o.get("nope").is_none());
@@ -45,7 +45,7 @@ fn saves_of_a_stretch_are_one_commit_and_the_next_stretch_another() {
     let o = d.store("a");
     d.write("a.md", "one");
     d.write("dir/b.md", "bee");
-    o.note(["a.md", "dir/b.md", ".quiet/objects/xx", ".quiet/history/x/1.xml"]).unwrap();
+    o.note(["a.md", "dir/b.md", ".inkfold/objects/xx", ".inkfold/history/x/1.xml"]).unwrap();
     assert_eq!(o.head_file(None).pending.len(), 2);
     // No starting point yet: the paths wait.
     assert_eq!(o.commit_pending(&|_| "".into(), 500).unwrap(), None);
@@ -108,7 +108,7 @@ fn the_baseline_names_files_by_id_and_keeps_contents_once_they_change() {
     let o = d.store("a");
     d.write("a.md", "old");
     let sha = crate::sync_base::blob_sha(b"old");
-    let base = o.baseline(&[("a.md".into(), sha.clone(), 3), (".quiet/objects/x".into(), "f".repeat(40), 1)], 0).unwrap().unwrap();
+    let base = o.baseline(&[("a.md".into(), sha.clone(), 3), (".inkfold/objects/x".into(), "f".repeat(40), 1)], 0).unwrap().unwrap();
     assert_eq!(o.files_at(&base), ["a.md"]);
     assert!(!o.has(&sha));
     // A save keeps what it replaces, then writes.
@@ -169,7 +169,7 @@ fn every_devices_line_reads_as_one_history() {
     assert_eq!(a.heads().iter().map(|(id, h)| (id.as_str(), h.head.clone())).collect::<Vec<_>>(), [("a", Some(ca)), ("b", Some(cb))]);
     // A line whose objects haven't synced in yet stops there.
     let missing = "0".repeat(40);
-    std::fs::write(d.0.join(".quiet/objects/heads/c.json"), format!("{{\"head\":\"{missing}\"}}")).unwrap();
+    std::fs::write(d.0.join(".inkfold/objects/heads/c.json"), format!("{{\"head\":\"{missing}\"}}")).unwrap();
     assert_eq!(a.log().len(), 3);
 }
 
@@ -229,13 +229,13 @@ fn baseline_of_a_big_folder() {
     let Ok(root) = std::env::var("QUIET_OBJECTS_BENCH") else { return };
     let root = PathBuf::from(root);
     let d = Dir::new("bench");
-    let o = Objects::at(&root, &d.0.join(".quiet"), "bench", "bench");
+    let o = Objects::at(&root, &d.0.join(".inkfold"), "bench", "bench");
     super::live::background();
     let t = std::time::Instant::now();
     let files = super::live::scan(&root, &|| false).unwrap();
     let scanned = t.elapsed();
     o.baseline(&files, 0).unwrap();
-    eprintln!("{} files: scan {scanned:?}, baseline {:?}, store {} bytes", files.len(), t.elapsed() - scanned, usage(&d.0.join(".quiet")));
+    eprintln!("{} files: scan {scanned:?}, baseline {:?}, store {} bytes", files.len(), t.elapsed() - scanned, usage(&d.0.join(".inkfold")));
 }
 
 /// Two devices writing one object over a sync drive: iCloud keeps both, one as `<name> 2`. Either
@@ -249,7 +249,7 @@ fn a_sync_drives_copy_of_an_object_reads_and_is_cleared() {
     o.note(["a.md"]).unwrap();
     let c = o.commit_pending(&|_| "".into(), MIN).unwrap().unwrap();
     let sha = crate::sync_base::blob_sha(b"one");
-    let p = d.0.join(".quiet/objects").join(&sha[..2]).join(&sha[2..]);
+    let p = d.0.join(".inkfold/objects").join(&sha[..2]).join(&sha[2..]);
     let copy = p.with_file_name(format!("{} 2", &sha[2..]));
     std::fs::rename(&p, &copy).unwrap();
     assert_eq!(o.blob(&sha, None).as_deref(), Some(&b"one"[..]));
